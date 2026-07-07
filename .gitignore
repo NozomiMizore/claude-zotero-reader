@@ -1,0 +1,71 @@
+# ── Secrets & local config ─────────────────────────────────────
+# Never commit real API keys, tokens, or personal settings.
+.env
+.env.*
+*.local.json
+local.settings.json
+secrets.json
+
+# ── Runtime artifacts (written next to PDFs, not in repo, but
+#    ignore them just in case anyone runs scripts from the repo root) ──
+*.status.json
+claude-zotero-reader-*.log
+claude-zotero-reader-*.prompt.txt
+claude-zotero-reader-*.runner.vbs
+*_mineru/
+*_mineru.zip
+*_mineru_task_result.json
+paper_quickread.md
+paper_deepread.md
+paper_writing-read.md
+
+# ── Python ─────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# uv (MinerU script is invoked via uv)
+.venv/
+venv/
+.uv-cache/
+
+# ── Node / npm (only relevant if anyone runs npm near the repo) ──
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ── Build artifacts ────────────────────────────────────────────
+# Keep tracked release XPIs under assets/zotero-bridge/, but ignore
+# accidental zip intermediates at the repo root.
+/*.zip
+/*.xpi
+/build/
+/dist/
+/tmp/
+
+# ── Editor / IDE ───────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.classpath
+.settings/
+
+# ── OS junk ────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+$RECYCLE.BIN/
+
+# ── Zotero / Claude local state (shouldn't be in repo anyway) ──
+.zotero-ft-cache
+.zotero-reader-state

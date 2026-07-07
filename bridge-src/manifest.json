@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Claude Zotero Bridge",
+  "version": "0.4.0",
+  "description": "Local bridge for Claude Code to read Zotero PDFs and attach linked Markdown files to existing Zotero items.",
+  "homepage_url": "https://github.com/NozomiMizore/claude-zotero-reader",
+  "author": "zxc",
+  "icons": {
+    "48": "content/icons/bridge.svg",
+    "96": "content/icons/bridge.svg"
+  },
+  "applications": {
+    "zotero": {
+      "id": "claudezoterobridge@polygon.org",
+      "update_url": "https://github.com/NozomiMizore/claude-zotero-reader/releases/latest/download/update.json",
+      "strict_min_version": "6.999",
+      "strict_max_version": "9.*"
+    }
+  }
+}
