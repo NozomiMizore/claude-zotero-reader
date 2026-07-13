@@ -360,6 +360,7 @@ var ClaudeZoteroBridge = {
 
       const args = [
         "-p",
+        "--dangerously-skip-permissions",
         "--add-dir", pdfDir,
         "--add-dir", context.cacheRoot,
         "--output-format", "text"
@@ -488,25 +489,56 @@ var ClaudeZoteroBridge = {
   async ensureClaudeReady(configuredClaudePath, claudePath) {
     const status = await runClaudeProbe(claudePath);
     if (!status.ok) {
+      // Tailor the hint to whatever the probe actually saw, so the user gets a useful
+      // message instead of a generic "reinstall everything" checklist.
+      let hint;
+      if (status.error && /timed out/i.test(status.error)) {
+        hint = [
+          "探针超时（30 秒内 claude 进程未退出）。",
+          "最常见原因是第三方模型网关响应极慢或卡死，可稍后重试；",
+          "如果反复出现，请检查 ANTHROPIC_BASE_URL 的网络可达性，或更换网关/API Key。"
+        ].join("\n");
+      }
+      else if (status.error && /first-run onboarding/i.test(status.error)) {
+        hint = [
+          "claude 进程没有任何输出，可能是首次运行尚未完成 onboarding（主题选择/条款同意）。",
+          "请打开一个终端，运行 `claude` 进入交互模式完成首次设置后退出，再回到 Zotero 重试。"
+        ].join("\n");
+      }
+      else if (status.error && /overloaded_error|访问量过大|稍后再试|rate_limit|529|429|限流/i.test(status.error)) {
+        hint = [
+          "第三方模型网关返回限流/过载（529/429）。",
+          "请稍后重试，或登录第三方网关后台查看账户额度和模型可用性。"
+        ].join("\n");
+      }
+      else if (status.error && /authentication|auth|认证|鉴权|401|403|invalid api key/i.test(status.error)) {
+        hint = [
+          "第三方模型网关返回鉴权失败（401/403）。",
+          "请确认 ANTHROPIC_AUTH_TOKEN 配置正确且未过期；必要时去网关后台重新生成。"
+        ].join("\n");
+      }
+      else {
+        hint = [
+          "请确认：",
+          "1. 已安装 Claude Code CLI（`claude --version` 应能输出版本号）。",
+          "2. 已设置用户级环境变量 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL，",
+          "   并且 Zotero 启动时能继承（设置后需要完全退出 Zotero 再重启）。",
+          "3. 首次使用 claude CLI 时，请先在终端运行 `claude` 完成 onboarding。"
+        ].join("\n");
+      }
+
       throw new Error([
-        "Claude Code CLI 不可用或未正确配置。",
-        "本机使用第三方模型（如 GLM），需通过环境变量配置 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。",
+        "Claude Code 探针调用失败：" + (status.error || "未返回有效输出"),
+        "",
+        hint,
         "",
         "当前 CLI 配置：" + configuredClaudePath,
         "实际执行路径：" + claudePath,
         "探针日志：" + status.logPath,
+        status.output ? "日志末尾：" + lastNonEmptyLine(status.output) : "",
         "",
-        "请确认：",
-        "1. 已安装 Claude Code CLI（在终端运行 `claude --version` 应能输出版本号）。",
-        "2. 已设置上述环境变量，并且 Zotero 启动时能继承这些环境变量。",
-        "   推荐在用户级环境变量中配置，或在 Zotero 启动前 source 对应脚本。",
-        "3. ANTHROPIC_AUTH_TOKEN 指向第三方模型网关的 API Key。",
-        "4. ANTHROPIC_BASE_URL 指向第三方 Anthropic 兼容端点。",
-        "5. ANTHROPIC_MODEL 指向可用的模型 ID。",
-        "",
-        "可在终端手动运行以下命令验证：",
-        quoteWindowsCommand([claudePath, "-p", "hello"])
-      ].join("\n"));
+        "可在终端手动运行： " + quoteWindowsCommand([claudePath, "-p", "hello"])
+      ].filter(Boolean).join("\n"));
     }
   },
 
@@ -573,22 +605,23 @@ var ClaudeZoteroBridge = {
     this.showMessage(
       "Claude Code 不可用",
       [
-        "Claude Code CLI 探针调用失败，一键阅读将无法继续。",
+        "Claude Code CLI 探针调用失败：" + (status.error || "未返回有效输出"),
         "",
         "当前 CLI 配置：" + configuredClaudePath,
         "实际执行路径：" + claudePath,
         "探针日志：" + status.logPath,
+        status.output ? "日志末尾：" + lastNonEmptyLine(status.output) : "",
         "",
-        "本工具链默认使用第三方模型（如 GLM），请确认已配置：",
-        "  ANTHROPIC_BASE_URL   — 第三方 Anthropic 兼容端点",
-        "  ANTHROPIC_AUTH_TOKEN — 第三方网关 API Key",
-        "  ANTHROPIC_MODEL      — 模型 ID（如 glm-5.2）",
+        "本工具链默认使用第三方模型（如 GLM）。常见失败原因：",
+        "  • 网关限流/过载（529/429）→ 稍后重试，或换 API Key",
+        "  • 鉴权失败（401/403）→ ANTHROPIC_AUTH_TOKEN 错或过期",
+        "  • 探针超时（30s 无响应）→ 网关不可达或网络代理问题",
+        "  • 无输出 → claude 首次运行未完成 onboarding，请先在终端跑一次 `claude`",
         "",
         "环境变量需在启动 Zotero 前注入；建议写入用户级环境变量。",
-        "可在终端手动运行以下命令验证：",
-        quoteWindowsCommand([claudePath, "-p", "hello"])
-      ].join("\n"),
-      15000
+        "可在终端手动运行： " + quoteWindowsCommand([claudePath, "-p", "hello"])
+      ].filter(Boolean).join("\n"),
+      20000
     );
   },
 
@@ -1431,23 +1464,72 @@ async function runClaudeProbe(claudePath) {
   const env = buildBridgeEnv(cacheRoot);
   const args = ["-p", "ok"];
 
+  // Use a short, deterministic prompt and a hard timeout. The previous version had no
+  // timeout, so when the third-party gateway hung (529 overloaded, network stalls, etc.)
+  // the spawned claude.exe would block forever and so would this await — Zotero UI froze.
+  const PROBE_TIMEOUT_MS = 30000;
+  let timedOut = false;
+
   try {
     const invocation = await buildShellInvocation(claudePath, args, logPath, env, runnerPath);
-    await Zotero.Utilities.Internal.exec(invocation.path, invocation.args);
+    const execPromise = Zotero.Utilities.Internal.exec(invocation.path, invocation.args);
+    const timeoutPromise = new Promise((resolve) => {
+      setTimeout(() => {
+        timedOut = true;
+        resolve();
+      }, PROBE_TIMEOUT_MS);
+    });
+    await Promise.race([execPromise, timeoutPromise]);
   }
   catch (e) {
     const output = readLog(logPath);
-    return { ok: false, output, logPath };
+    return { ok: false, output, logPath, error: readableError(e) };
   }
   finally {
     await removeFileIgnoreMissing(runnerPath);
   }
 
   const output = readLog(logPath);
+
+  if (timedOut) {
+    return {
+      ok: false,
+      output,
+      logPath,
+      error: "probe timed out after " + (PROBE_TIMEOUT_MS / 1000) + "s"
+    };
+  }
+
+  // Command-not-found: claude binary missing from PATH / pref
   const commandMissing = /not found|not recognized|cannot find|no such file|系统找不到|不是内部或外部命令|is not recognized as/i.test(output);
   if (commandMissing) {
     return { ok: false, output, logPath };
   }
+
+  // API-level errors: gateway returned an error response. The previous version treated
+  // these as success because the claude process still exited 0 — that hid real auth/quota/
+  // overload failures from the user and gave a misleading "Claude Code 可用" message.
+  const apiErrorMatch = output.match(/API Error:\s*(\d{3})|overloaded_error|authentication_error|rate_limit_error|permission_error|invalid api key|该模型当前访问量过大|访问量过大|稍后再试|认证失败|鉴权失败|额度|限流/i);
+  if (apiErrorMatch) {
+    return {
+      ok: false,
+      output,
+      logPath,
+      error: apiErrorMatch[0]
+    };
+  }
+
+  // Empty output with no error and no timeout is suspicious — usually means claude is
+  // stuck on first-run onboarding (theme/consent prompt). Treat as not ready.
+  if (!output.trim()) {
+    return {
+      ok: false,
+      output,
+      logPath,
+      error: "claude produced no output — possibly stuck on first-run onboarding; run `claude` once interactively in a terminal to complete it"
+    };
+  }
+
   return { ok: true, output, logPath };
 }
 
