@@ -1553,7 +1553,14 @@ function buildBridgeEnv(cacheRoot) {
   return {
     PATH: root + ";" + getEnvironment("PATH"),
     UV_CACHE_DIR: root + "\\uv-cache",
-    UV_PYTHON_INSTALL_DIR: root + "\\uv-python"
+    UV_PYTHON_INSTALL_DIR: root + "\\uv-python",
+    // Zotero ships its own Mozilla/XPCOM-bundled Python and sets PYTHONHOME / PYTHONPATH
+    // to its install dir at runtime. If these leak into uv-spawned cpython, the new
+    // interpreter looks for its stdlib inside Zotero's directory and dies with
+    // "No module named 'encodings'" before mineru_precise_parse.py even runs.
+    // Clear them explicitly.
+    PYTHONHOME: "",
+    PYTHONPATH: ""
   };
 }
 
