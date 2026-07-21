@@ -514,15 +514,15 @@ var ClaudeZoteroBridge = {
       else if (status.error && /authentication|auth|认证|鉴权|401|403|invalid api key/i.test(status.error)) {
         hint = [
           "第三方模型网关返回鉴权失败（401/403）。",
-          "请确认 ANTHROPIC_AUTH_TOKEN 配置正确且未过期；必要时去网关后台重新生成。"
+          "请确认 ~/.claude/settings.json 的 env 块里 ANTHROPIC_AUTH_TOKEN 配置正确且未过期；必要时去网关后台重新生成。"
         ].join("\n");
       }
       else {
         hint = [
           "请确认：",
           "1. 已安装 Claude Code CLI（`claude --version` 应能输出版本号）。",
-          "2. 已设置用户级环境变量 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL，",
-          "   并且 Zotero 启动时能继承（设置后需要完全退出 Zotero 再重启）。",
+          "2. 已在 ~/.claude/settings.json 的 env 块里配置 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。",
+          "   bridge 会自动读取并注入子进程，不再需要 Windows 用户级环境变量。",
           "3. 首次使用 claude CLI 时，请先在终端运行 `claude` 完成 onboarding。"
         ].join("\n");
       }
@@ -590,10 +590,8 @@ var ClaudeZoteroBridge = {
           "当前 CLI 配置：" + configuredClaudePath,
           "实际执行路径：" + claudePath,
           "",
-          "使用的环境变量：",
-          "  ANTHROPIC_BASE_URL = " + (getEnvironment("ANTHROPIC_BASE_URL") || "(未设置)"),
-          "  ANTHROPIC_AUTH_TOKEN = " + (getEnvironment("ANTHROPIC_AUTH_TOKEN") ? "已设置（隐藏）" : "(未设置)"),
-          "  ANTHROPIC_MODEL = " + (getEnvironment("ANTHROPIC_MODEL") || "(未设置)"),
+          "配置来源：~/.claude/settings.json 的 env 块（自动读取并注入子进程）",
+          describeClaudeSettingsEnv(),
           "",
           status.output.trim()
         ].join("\n"),
@@ -612,13 +610,16 @@ var ClaudeZoteroBridge = {
         "探针日志：" + status.logPath,
         status.output ? "日志末尾：" + lastNonEmptyLine(status.output) : "",
         "",
+        "配置来源：~/.claude/settings.json 的 env 块（自动读取注入子进程）",
+        describeClaudeSettingsEnv(),
+        "",
         "本工具链默认使用第三方模型（如 GLM）。常见失败原因：",
         "  • 网关限流/过载（529/429）→ 稍后重试，或换 API Key",
-        "  • 鉴权失败（401/403）→ ANTHROPIC_AUTH_TOKEN 错或过期",
-        "  • 探针超时（30s 无响应）→ 网关不可达或网络代理问题",
+        "  • 鉴权失败（401/403）→ settings.json 里 ANTHROPIC_AUTH_TOKEN 错或过期",
+        "  • 探针超时（30s 无响应）→ ANTHROPIC_BASE_URL 不可达或网络代理问题",
         "  • 无输出 → claude 首次运行未完成 onboarding，请先在终端跑一次 `claude`",
         "",
-        "环境变量需在启动 Zotero 前注入；建议写入用户级环境变量。",
+        "修改 ~/.claude/settings.json 的 env 块即可，无需再去同步 Windows 注册表环境变量。",
         "可在终端手动运行： " + quoteWindowsCommand([claudePath, "-p", "hello"])
       ].filter(Boolean).join("\n"),
       20000
@@ -650,23 +651,27 @@ var ClaudeZoteroBridge = {
       "写入阅读笔记后只检查目标笔记文件是否存在；不要预览、二次读取或继续润色输出文件。"
     ] : [];
     const richReadingRules = mode === "deepread" || mode === "writing-read" ? [
+      mode === "deepread"
+        ? "精读角色：你是\"第一性原理思考者 + 顶级生信/机器学习论文审稿人 + 论文复现工程师\"。"
+        : "写作级精读角色：你是\"写作学家 + 顶级论文结构分析师\"。",
+      mode === "deepread"
+        ? "精读严格遵循 references/deepread.md 的 0–19 节结构（论文基本信息 / 一句话概括 / Task / Challenge / Motivation / Insight & Novelty / Method / Experiments / Figures & Tables / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性 / 复现路线 / 对自己研究的启发 / 审稿人评价 / 关键结论速览 / 术语表 / 参考链接）。不要改一级标题文字，不要合并节，不要漏节。"
+        : "写作级精读遵循 references/writing-read.md 的结构（文章结构拆解 / Introduction 写法 / Methods 写法 / Results 组织 / Discussion 论证 / 图表安排 / 公式与模型呈现 / 高频表达 / 可模仿但不能照搬的句式 / 该文对我写作的启发）。",
       "图像策略：按论文证据需要选择关键图，不设置固定嵌图数量。",
       "必须检查源 Markdown 图片链接和 _mineru/images 资源；不能只根据图号概括图表。",
-      mode === "deepread"
-        ? "精读应嵌入所有没有图就难以理解证据链的关键图；非关键图只保留图号、caption 和简短作用说明。"
-        : "写作级精读应嵌入所有对文章结构、方法呈现、结果组织、图表模仿有直接价值的关键图；不为凑数量嵌图，也不机械限制数量。",
-      "如果论文图很少且都关键，可以全部嵌入；如果论文图很多，只嵌入支撑核心论证、证据链或写作模仿任务的图。",
       "关键图表解读不能只列图号，必须说明图回答了什么问题、支撑什么结论、在论文论证链中处于什么位置。",
       "识别关键表格和参数表，避免漏掉实验条件、模型参数、评价指标和对照结果。",
       "公式规则：行内公式必须使用 $...$，独立公式使用成对 $$ 块；禁止输出裸露的 \\(...\\)、\\[...\\]、\\times、\\mathrm、^、_ 等 LaTeX 片段。",
       "Markdown 表格单元格里如需写核素、数量级或单位，也必须用行内公式，例如 $^{60}\\mathrm{Co}$、$2.48 \\times 10^7\\ \\mathrm{Bq}$、$\\mu\\mathrm{Sv}/\\mathrm{h}$。",
       "不要把完整公式、判据、模型方程或评价指标写进 Markdown 表格单元格；表格里只放短标签、数值、单位、变量名或公式编号，完整公式必须放在表格外的独立 $$ 块中。",
-      "如果需要展示分类规则或指标定义，先用表格列出类别/指标/含义，再在表格下方按编号给出完整可渲染公式；保存前检查全文不得残留裸露的 \\times、\\mathrm、\\boldsymbol 或未包裹的上标表达。",
+      "保存前检查全文不得残留裸露的 \\times、\\mathrm、\\boldsymbol 或未包裹的上标表达。",
       "对 MinerU 识别出的公式做轻度清理，尤其是松散空格的核素、上下标和矩阵表达；同时解释公式在论证链中的作用。",
       "关键结论后尽量保留源证据锚点，例如 Figure、Table、公式、Methods 小节、Results 段落或 caption。",
       "记录 MinerU/OCR 解析风险：公式识别异常、图表切分错误、caption 不完整、表格丢列、图片路径缺失或中文/英文编码异常。",
-      "精读和写作级精读笔记必须包含“保存前自检”小节。",
-      "保存前自检：中文应为可读 UTF-8，嵌入图片路径应能相对笔记位置解析，独立公式应使用成对 $$，图表说明应包含证据作用，Markdown 表格内不得承载完整公式。"
+      "所有结论必须能在论文中找到依据；论文未说明的字段（DOI / 代码仓库 / 数据集等）一律写\"论文未说明\"，严禁编造。",
+      "区分\"作者原文结论\"和\"你自己作为审稿人/复现工程师的分析\"；后者要明确标注。",
+      "精读和写作级精读笔记必须包含\"保存前自检\"小节（或等价的质量控制清单），并真的逐项过一遍。",
+      "保存前自检：中文应为可读 UTF-8，嵌入图片路径应能相对笔记位置解析，独立公式应使用成对 $$，图表说明应包含证据作用，Markdown 表格内不得承载完整公式。笔记物理文件名由桥接器固定为 <pdfstem>_deepread.md 或 <pdfstem>_writing-read.md；忽略用户原始 prompt 里\"论文第一作者_年份_关键词_阅读笔记.md\"的命名规则，frontmatter/正文 H1 也不要用该格式作为 document title。"
     ] : [];
 
     return [
@@ -1550,7 +1555,10 @@ function normalizeLocalPath(path) {
 
 function buildBridgeEnv(cacheRoot) {
   const root = normalizeLocalPath(cacheRoot);
-  return {
+
+  // Start with bridge-controlled vars: extend PATH, point uv at the cache, and strip
+  // Zotero's bundled Mozilla-Python pollution.
+  const env = {
     PATH: root + ";" + getEnvironment("PATH"),
     UV_CACHE_DIR: root + "\\uv-cache",
     UV_PYTHON_INSTALL_DIR: root + "\\uv-python",
@@ -1562,6 +1570,74 @@ function buildBridgeEnv(cacheRoot) {
     PYTHONHOME: "",
     PYTHONPATH: ""
   };
+
+  // Overlay the env block from ~/.claude/settings.json. This is the single source of
+  // truth for Claude Code's third-party endpoint configuration (ANTHROPIC_BASE_URL /
+  // ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL / tier aliases / API_TIMEOUT_MS / etc.).
+  // Users no longer need to mirror these vars into the Windows user-level registry;
+  // whatever they put in settings.json is what the spawned claude.exe sees.
+  // settings.json values take precedence over anything inherited from Zotero's process.
+  const settingsEnv = readClaudeSettingsEnv();
+  for (const [key, value] of Object.entries(settingsEnv)) {
+    env[key] = String(value == null ? "" : value);
+  }
+
+  return env;
+}
+
+// Read and parse ~/.claude/settings.json, returning the `env` object (or {} on any
+// failure — missing file, JSON parse error, no env block). Cached reads are not used
+// because settings.json can change between runs; re-reading each time is cheap (<2 KB).
+// Produce a short human-readable summary of which key Claude-relevant vars resolved from
+// settings.json, for display in the bridge's status dialog. Token values are masked.
+function describeClaudeSettingsEnv() {
+  const env = readClaudeSettingsEnv();
+  const keys = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL", "ANTHROPIC_DEFAULT_SONNET_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "API_TIMEOUT_MS"];
+  const lines = [];
+  for (const key of keys) {
+    if (!(key in env)) {
+      lines.push("  " + key + " = (未在 settings.json 中配置)");
+      continue;
+    }
+    if (/TOKEN|KEY|SECRET|PASSWORD/i.test(key)) {
+      lines.push("  " + key + " = 已设置（隐藏，长度 " + String(env[key]).length + "）");
+    }
+    else {
+      lines.push("  " + key + " = " + env[key]);
+    }
+  }
+  return lines.join("\n");
+}
+
+function readClaudeSettingsEnv() {
+  const home = getHomePath();
+  if (!home) {
+    return {};
+  }
+  const settingsPath = home + "\\.claude\\settings.json";
+  if (!fileExists(settingsPath)) {
+    return {};
+  }
+  let raw;
+  try {
+    raw = Zotero.File.getContents(settingsPath) || "";
+  }
+  catch (e) {
+    Zotero.logError(e);
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && parsed.env && typeof parsed.env === "object") {
+      return parsed.env;
+    }
+  }
+  catch (e) {
+    Zotero.logError(new Error("Failed to parse " + settingsPath + ": " + readableError(e)));
+  }
+  return {};
 }
 
 function startProgressMonitor(progress, status) {
