@@ -1539,9 +1539,15 @@ async function runClaudeProbe(claudePath) {
 }
 
 function getCacheRoot() {
+  // Use %LOCALAPPDATA% rather than %TMP%: Windows Storage Sense and third-party
+  // "PC cleaner" tools purge files out of Temp while leaving empty directory
+  // skeletons behind, which twice hollowed out the uv-managed cpython install
+  // (missing python.exe / Lib source files) and broke the MinerU stage.
+  // LocalAppData is the standard location for persistent per-user app caches
+  // and is left alone by temp cleaners.
   try {
-    const tmp = Services.dirsvc.get("TmpD", Ci.nsIFile);
-    return normalizeLocalPath(tmp.path) + "\\claude-zotero-reader-cache";
+    const localAppData = Services.dirsvc.get("LocalAppData", Ci.nsIFile);
+    return normalizeLocalPath(localAppData.path) + "\\claude-zotero-reader-cache";
   }
   catch (e) {
     Zotero.logError(e);
