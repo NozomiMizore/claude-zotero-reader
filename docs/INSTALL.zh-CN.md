@@ -4,7 +4,7 @@
 
 本文面向第一次使用 Claude Zotero Reader 的用户，目标是把 Zotero 里的 PDF 一键交给 MinerU 解析，再由 Claude Code 生成快读、精读或写作级精读 Markdown 笔记，并把笔记作为 Zotero linked attachment 挂回原条目。
 
-> **本项目是 [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader) 的完整重写版。** 上游项目驱动 OpenAI Codex CLI；本仓库把整层 Codex 替换为 Claude Code（通过 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` 接入 GLM 等第三方 Anthropic 兼容端点），并重新设计了文件清理、状态记录、规则文件结构。所有 Codex 标识符、登录流程、二进制产物均已移除。如果你从上游迁移过来，请先卸载旧的 `codexzoterobridge-*.xpi`，再安装本仓库的 `claudezoterobridge-*.xpi`。
+> **本项目是 [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader) 的完整重写版。** 上游项目驱动 OpenAI Codex CLI；本仓库把 agent 层重构为以 **Claude Code**（通过 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` 接入 GLM 等第三方 Anthropic 兼容端点）为默认阅读引擎，并重新设计了文件清理、状态记录、规则文件结构。Codex CLI 也作为可选阅读引擎保留，可在 Zotero 菜单中切换（见 8.1 节）。如果你从上游迁移过来，请先卸载旧的 `codexzoterobridge-*.xpi`，再安装本仓库的 `claudezoterobridge-*.xpi`。
 
 ## 阅读笔记规则就是普通 Markdown —— 自由编辑
 
@@ -250,7 +250,17 @@ cd bridge-src; zip -r ../assets/zotero-bridge/claudezoterobridge-installable@pol
 - 快读
 - 精读
 - 写作级精读
-- 检查 Claude Code 状态
+- 阅读引擎：Claude Code / Codex（单选，默认 Claude Code）
+- 检查 <引擎> 状态
+
+## 8.1 切换到 Codex（可选）
+
+pipeline 默认使用 Claude Code。如果想让 Codex CLI 执行阅读：
+
+1. 安装 Codex CLI 并完成 `codex login`；使用第三方提供方时，在 `~/.codex/config.toml` 中配置 `model_providers`（Codex 自行读取该文件，bridge 不注入环境变量）。
+2. Zotero 中右键 → 一键阅读 → 阅读引擎：Codex（选择结果存入 `extensions.claudeZoteroBridge.backend`）。
+3. 点击"检查 Codex 状态..."验证探针。
+4. 之后快读/精读/写作级精读都会由 `codex exec` 执行；阅读笔记路径、挂回 Zotero、清理逻辑完全不变。
 
 如果你后来移动了 skill 目录，只需要更新 `extensions.claudeZoteroBridge.skillRoot`，不需要重新安装 XPI；但如果仓库发布了新版 XPI，则需要重新安装新版 XPI。
 
@@ -268,7 +278,7 @@ cd bridge-src; zip -r ../assets/zotero-bridge/claudezoterobridge-installable@pol
 
 ```text
 paper.pdf                # 原 PDF
-paper.md                 # MinerU 解析得到的 Markdown（Claude 的阅读源）
+paper.md                 # MinerU 解析得到的 Markdown（阅读引擎的阅读源）
 paper_mineru\
   └─ images\             # 笔记中引用的图片资源
 paper_quickread.md       # 快读笔记（同时挂回 Zotero）
@@ -316,7 +326,8 @@ uv run --python 3.12 python scripts/mineru_precise_parse.py --cleanup-only "<路
 - `mineruDownloadFailure: false`：MinerU 结果下载没有失败。
 - `fallback: false`：没有降级到 Zotero 全文缓存。
 - `zoteroLinked: true`：Markdown 笔记已挂回 Zotero。
-- `claudePath`：实际调用的 Claude Code CLI 路径。
+- `claudePath`：实际调用的阅读引擎 CLI 路径。
+- `backend` / `engineLabel`：本次任务使用的阅读引擎（Claude Code / Codex）。
 - `skillRoot`：Zotero 桥接插件实际使用的 skill 目录。
 - `mineruScriptPath`：实际调用的 MinerU 解析脚本路径。
 
@@ -371,7 +382,8 @@ claude --version
 如果终端能找到但 Zotero 找不到，在 Zotero 高级设置中配置：
 
 ```text
-extensions.claudeZoteroBridge.claudePath
+extensions.claudeZoteroBridge.claudePath      # Claude Code 引擎
+extensions.claudeZoteroBridge.codexPath       # Codex 引擎
 ```
 
 填入 `claude.cmd` 的完整路径，例如：

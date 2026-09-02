@@ -23,6 +23,30 @@ var ClaudeZoteroBridge = {
     }
   },
 
+  // Reading engines. Both CLIs receive the prompt on stdin and are expected to
+  // echo the final note inside the ::claude-zotero-note-start/end:: marker block
+  // (the markers are just strings — they work for any agent CLI).
+  backends: {
+    claude: {
+      id: "claude",
+      label: "Claude Code",
+      cliPref: "claudePath",
+      defaultCli: "claude",
+      configHint: "~/.claude/settings.json 的 env 块（bridge 自动读取并注入子进程）",
+      probeArgs: ["-p", "ok"],
+      manualTestArgs: ["-p", "hello"]
+    },
+    codex: {
+      id: "codex",
+      label: "Codex",
+      cliPref: "codexPath",
+      defaultCli: "codex",
+      configHint: "~/.codex/config.toml 与 ~/.codex/auth.json（codex CLI 自行读取，bridge 不注入额外环境变量）",
+      probeArgs: ["exec", "--skip-git-repo-check", "Reply with: ok"],
+      manualTestArgs: ["exec", "--skip-git-repo-check", "hello"]
+    }
+  },
+
   async startup() {
     await Zotero.initializationPromise;
     this.registerEndpoint();
@@ -189,13 +213,33 @@ var ClaudeZoteroBridge = {
     subPopup.appendChild(separator);
     this.menuElements.push(separator);
 
+    for (const backendId of ["claude", "codex"]) {
+      const engineItem = createXULElement(doc, "menuitem");
+      engineItem.setAttribute("id", "claude-zotero-bridge-backend-" + backendId);
+      engineItem.setAttribute("data-claude-backend", backendId);
+      engineItem.setAttribute("name", "claude-zotero-bridge-backend-group");
+      engineItem.setAttribute("label", "阅读引擎：" + this.backends[backendId].label);
+      engineItem.addEventListener("command", () => {
+        this.setPref("backend", backendId);
+        this.showMessage(
+          "阅读引擎已切换",
+          "后续一键阅读将使用 " + this.backends[backendId].label + " 执行。", 4000
+        );
+      });
+      subPopup.appendChild(engineItem);
+      this.menuElements.push(engineItem);
+    }
+
+    const engineSeparator = createXULElement(doc, "menuseparator");
+    subPopup.appendChild(engineSeparator);
+    this.menuElements.push(engineSeparator);
+
     const loginItem = createXULElement(doc, "menuitem");
     loginItem.setAttribute("id", "claude-zotero-bridge-login");
-    loginItem.setAttribute("label", "检查 Claude Code 状态...");
     loginItem.addEventListener("command", () => {
-      this.runClaudeStatusAssistant().catch((e) => {
+      this.runBackendStatusAssistant().catch((e) => {
         Zotero.logError(e);
-        this.showMessage("Claude Code 状态检查失败", readableError(e), 10000);
+        this.showMessage(this.getBackend().label + " 状态检查失败", readableError(e), 10000);
       });
     });
     subPopup.appendChild(loginItem);
@@ -219,6 +263,16 @@ var ClaudeZoteroBridge = {
           item.setAttribute("disabled", "true");
         }
       }
+      const backend = this.getBackend();
+      for (const engineItem of subPopup.querySelectorAll("[data-claude-backend]")) {
+        if (engineItem.getAttribute("data-claude-backend") === backend.id) {
+          engineItem.setAttribute("checked", "true");
+        }
+        else {
+          engineItem.removeAttribute("checked");
+        }
+      }
+      loginItem.setAttribute("label", "检查 " + backend.label + " 状态...");
     };
     popup.addEventListener("popupshowing", onShowing);
     this.menuListeners.push({ popup, onShowing });
@@ -243,7 +297,7 @@ var ClaudeZoteroBridge = {
 
     const progress = this.showProgress(
       "一键阅读",
-      "准备检查 Claude Code 状态"
+      "准备检查阅读引擎状态"
     );
     const summary = {
       done: [],
@@ -251,14 +305,15 @@ var ClaudeZoteroBridge = {
       failed: []
     };
 
-    const configuredClaudePath = this.getPref("claudePath", "claude");
-    const claudePath = resolveClaudePath(configuredClaudePath);
+    const backend = this.getBackend();
+    const configuredClaudePath = this.getPref(backend.cliPref, backend.defaultCli);
+    const claudePath = resolveCliPath(configuredClaudePath);
     try {
-      updateProgress(progress, "正在检查 Claude Code 配置", {
+      updateProgress(progress, "正在检查 " + backend.label + " 配置", {
         current: 0,
         total: targets.length
       });
-      await this.ensureClaudeReady(configuredClaudePath, claudePath);
+      await this.ensureBackendReady(backend, configuredClaudePath, claudePath);
     }
     catch (e) {
       updateProgress(progress, readableError(e), {
@@ -297,6 +352,7 @@ var ClaudeZoteroBridge = {
         await this.runSingleReadingTarget({
           mode,
           target,
+          backend,
           configuredClaudePath,
           claudePath,
           cacheRoot,
@@ -340,13 +396,15 @@ var ClaudeZoteroBridge = {
     const mineruLogPath = buildMineruLogPath(pdfDir, context.mode);
     const promptPath = buildPromptPath(pdfDir, context.mode);
     const runnerPath = buildRunnerPath(pdfDir, context.mode);
-    const env = buildBridgeEnv(context.cacheRoot);
+    const env = buildBridgeEnv(context.cacheRoot, context.backend);
     const status = {
       logPath,
       mineruLogPath,
       statusPath: buildStatusPath(target.pdfPath, context.mode),
       sourceMdPath: sourceMarkdownPath(target.pdfPath),
       noteMdPath: noteMarkdownPath(target.pdfPath, context.mode),
+      backend: context.backend.id,
+      engineLabel: context.backend.label,
       skillRoot: "",
       mineruScriptPath: ""
     };
@@ -355,25 +413,48 @@ var ClaudeZoteroBridge = {
     try {
       await writeReadingStatus(status.statusPath, buildReadingStatusPayload("starting", context, status));
       const preprocess = await this.ensureSourceMarkdown(context, status, env);
-      const prompt = this.buildPrompt(context.mode, target, context.cacheRoot, preprocess);
+      // ensureSourceMarkdown only resolves the skill root when it actually runs MinerU;
+      // resolve it here too so the prompt can always point at the rules directory
+      // (Codex has no skill-discovery mechanism and needs the absolute path).
+      if (!status.skillRoot) {
+        try {
+          const skill = resolveSkillRoot(this.getPref("skillRoot", ""));
+          status.skillRoot = skill.root;
+          status.mineruScriptPath = skill.mineruScriptPath;
+        }
+        catch (e) {
+          // Tolerated: source markdown already exists, MinerU script is not needed.
+        }
+      }
+      const prompt = this.buildPrompt(context.mode, target, context.cacheRoot, preprocess, status.skillRoot);
       await IOUtils.writeUTF8(promptPath, prompt);
 
-      const args = [
-        "-p",
-        "--dangerously-skip-permissions",
-        "--add-dir", pdfDir,
-        "--add-dir", context.cacheRoot,
-        "--output-format", "text"
-      ];
+      const args = context.backend.id === "codex"
+        ? [
+          // codex exec reads the prompt from stdin when no positional prompt is given;
+          // the runner script already wires `< prompt.txt > log 2>&1`.
+          // Sandbox/approvals are bypassed to mirror claude's --dangerously-skip-permissions.
+          "exec",
+          "--dangerously-bypass-approvals-and-sandbox",
+          "--skip-git-repo-check",
+          "-C", workspace
+        ]
+        : [
+          "-p",
+          "--dangerously-skip-permissions",
+          "--add-dir", pdfDir,
+          "--add-dir", context.cacheRoot,
+          "--output-format", "text"
+        ];
       const invocation = await buildExecInvocation(context.claudePath, args, promptPath, logPath, env, runnerPath, workspace);
-      Zotero.debug("Claude Zotero Bridge launching: " + invocation.path + " " + invocation.args.join(" "));
+      Zotero.debug("Claude Zotero Bridge launching (" + context.backend.label + "): " + invocation.path + " " + invocation.args.join(" "));
       await writeReadingStatus(status.statusPath, buildReadingStatusPayload("claude_running", context, Object.assign({}, status, preprocess)));
       await Zotero.Utilities.Internal.exec(invocation.path, invocation.args);
       const logInfo = inspectClaudeLog(logPath);
       if (!fileExists(status.noteMdPath)) {
         const noteBody = logInfo.noteBody;
         if (!noteBody) {
-          throw new Error("Claude Code 任务已结束，但未找到阅读笔记文件，也未在日志中找到阅读笔记标记块：" + status.noteMdPath);
+          throw new Error(context.backend.label + " 任务已结束，但未找到阅读笔记文件，也未在日志中找到阅读笔记标记块：" + status.noteMdPath);
         }
         await IOUtils.writeUTF8(status.noteMdPath, noteBody.replace(/\s+$/, "") + "\n");
       }
@@ -395,6 +476,7 @@ var ClaudeZoteroBridge = {
         error: readableError(e)
       })));
       const failure = buildFailureMessage({
+        backend: context.backend,
         configuredClaudePath: context.configuredClaudePath,
         claudePath: context.claudePath,
         logPath,
@@ -483,52 +565,57 @@ var ClaudeZoteroBridge = {
       mineruDownloadFailure,
       error: mineruError || lastNonEmptyLine(mineruLog)
     })));
-    throw new Error("MinerU failed before Claude Code reading. See log: " + status.mineruLogPath);
+    throw new Error("MinerU failed before " + context.backend.label + " reading. See log: " + status.mineruLogPath);
   },
 
-  async ensureClaudeReady(configuredClaudePath, claudePath) {
-    const status = await runClaudeProbe(claudePath);
+  async ensureBackendReady(backend, configuredClaudePath, claudePath) {
+    const status = await runBackendProbe(backend, claudePath);
     if (!status.ok) {
       // Tailor the hint to whatever the probe actually saw, so the user gets a useful
       // message instead of a generic "reinstall everything" checklist.
       let hint;
       if (status.error && /timed out/i.test(status.error)) {
         hint = [
-          "探针超时（30 秒内 claude 进程未退出）。",
-          "最常见原因是第三方模型网关响应极慢或卡死，可稍后重试；",
-          "如果反复出现，请检查 ANTHROPIC_BASE_URL 的网络可达性，或更换网关/API Key。"
+          "探针超时（30 秒内 " + backend.label + " 进程未退出）。",
+          "最常见原因是模型网关响应极慢或卡死，可稍后重试；",
+          backend.id === "codex"
+            ? "如果反复出现，请检查 ~/.codex/config.toml 中模型提供方的网络可达性，或更换提供方/API Key。"
+            : "如果反复出现，请检查 ANTHROPIC_BASE_URL 的网络可达性，或更换网关/API Key。"
         ].join("\n");
       }
       else if (status.error && /first-run onboarding/i.test(status.error)) {
         hint = [
-          "claude 进程没有任何输出，可能是首次运行尚未完成 onboarding（主题选择/条款同意）。",
-          "请打开一个终端，运行 `claude` 进入交互模式完成首次设置后退出，再回到 Zotero 重试。"
+          backend.label + " 进程没有任何输出，可能是首次运行尚未完成初始化。",
+          "请打开一个终端，运行 `" + backend.defaultCli + "` 进入交互模式完成首次设置后退出，再回到 Zotero 重试。"
         ].join("\n");
       }
       else if (status.error && /overloaded_error|访问量过大|稍后再试|rate_limit|529|429|限流/i.test(status.error)) {
         hint = [
-          "第三方模型网关返回限流/过载（529/429）。",
-          "请稍后重试，或登录第三方网关后台查看账户额度和模型可用性。"
+          "模型网关返回限流/过载（529/429）。",
+          "请稍后重试，或登录网关后台查看账户额度和模型可用性。"
         ].join("\n");
       }
-      else if (status.error && /authentication|auth|认证|鉴权|401|403|invalid api key/i.test(status.error)) {
+      else if (status.error && /authentication|auth|认证|鉴权|401|403|invalid api key|not logged in|login/i.test(status.error)) {
         hint = [
-          "第三方模型网关返回鉴权失败（401/403）。",
-          "请确认 ~/.claude/settings.json 的 env 块里 ANTHROPIC_AUTH_TOKEN 配置正确且未过期；必要时去网关后台重新生成。"
+          "模型网关/CLI 返回鉴权失败（401/403）或未登录。",
+          backend.id === "codex"
+            ? "请运行 `codex login` 或检查 ~/.codex/auth.json；第三方提供方请检查 config.toml 中的 API Key 配置。"
+            : "请确认 ~/.claude/settings.json 的 env 块里 ANTHROPIC_AUTH_TOKEN 配置正确且未过期；必要时去网关后台重新生成。"
         ].join("\n");
       }
       else {
         hint = [
           "请确认：",
-          "1. 已安装 Claude Code CLI（`claude --version` 应能输出版本号）。",
-          "2. 已在 ~/.claude/settings.json 的 env 块里配置 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。",
-          "   bridge 会自动读取并注入子进程，不再需要 Windows 用户级环境变量。",
-          "3. 首次使用 claude CLI 时，请先在终端运行 `claude` 完成 onboarding。"
+          "1. 已安装 " + backend.label + " CLI（`" + backend.defaultCli + " --version` 应能输出版本号）。",
+          backend.id === "codex"
+            ? "2. 已完成 codex 登录或配置 ~/.codex/config.toml（模型提供方）与 ~/.codex/auth.json。"
+            : "2. 已在 ~/.claude/settings.json 的 env 块里配置 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。bridge 会自动读取并注入子进程。",
+          "3. 首次使用 CLI 时，请先在终端运行 `" + backend.defaultCli + "` 完成初始化。"
         ].join("\n");
       }
 
       throw new Error([
-        "Claude Code 探针调用失败：" + (status.error || "未返回有效输出"),
+        backend.label + " 探针调用失败：" + (status.error || "未返回有效输出"),
         "",
         hint,
         "",
@@ -537,7 +624,7 @@ var ClaudeZoteroBridge = {
         "探针日志：" + status.logPath,
         status.output ? "日志末尾：" + lastNonEmptyLine(status.output) : "",
         "",
-        "可在终端手动运行： " + quoteWindowsCommand([claudePath, "-p", "hello"])
+        "可在终端手动运行： " + quoteWindowsCommand([claudePath].concat(backend.manualTestArgs))
       ].filter(Boolean).join("\n"));
     }
   },
@@ -576,22 +663,23 @@ var ClaudeZoteroBridge = {
     return title ? prefix + " - " + title : prefix;
   },
 
-  async runClaudeStatusAssistant() {
-    const configuredClaudePath = this.getPref("claudePath", "claude");
-    const claudePath = resolveClaudePath(configuredClaudePath);
-    const status = await runClaudeProbe(claudePath);
+  async runBackendStatusAssistant() {
+    const backend = this.getBackend();
+    const configuredClaudePath = this.getPref(backend.cliPref, backend.defaultCli);
+    const claudePath = resolveCliPath(configuredClaudePath, backend.defaultCli);
+    const status = await runBackendProbe(backend, claudePath);
 
     if (status.ok) {
       this.showMessage(
-        "Claude Code 可用",
+        backend.label + " 可用",
         [
-          "Claude Code CLI 探针调用成功，可以使用。",
+          backend.label + " CLI 探针调用成功，可以使用。",
           "",
           "当前 CLI 配置：" + configuredClaudePath,
           "实际执行路径：" + claudePath,
           "",
-          "配置来源：~/.claude/settings.json 的 env 块（自动读取并注入子进程）",
-          describeClaudeSettingsEnv(),
+          "配置来源：" + backend.configHint,
+          backend.id === "codex" ? describeCodexConfig() : describeClaudeSettingsEnv(),
           "",
           status.output.trim()
         ].join("\n"),
@@ -601,32 +689,43 @@ var ClaudeZoteroBridge = {
     }
 
     this.showMessage(
-      "Claude Code 不可用",
+      backend.label + " 不可用",
       [
-        "Claude Code CLI 探针调用失败：" + (status.error || "未返回有效输出"),
+        backend.label + " CLI 探针调用失败：" + (status.error || "未返回有效输出"),
         "",
         "当前 CLI 配置：" + configuredClaudePath,
         "实际执行路径：" + claudePath,
         "探针日志：" + status.logPath,
         status.output ? "日志末尾：" + lastNonEmptyLine(status.output) : "",
         "",
-        "配置来源：~/.claude/settings.json 的 env 块（自动读取注入子进程）",
-        describeClaudeSettingsEnv(),
+        "配置来源：" + backend.configHint,
+        backend.id === "codex" ? describeCodexConfig() : describeClaudeSettingsEnv(),
         "",
-        "本工具链默认使用第三方模型（如 GLM）。常见失败原因：",
-        "  • 网关限流/过载（529/429）→ 稍后重试，或换 API Key",
-        "  • 鉴权失败（401/403）→ settings.json 里 ANTHROPIC_AUTH_TOKEN 错或过期",
-        "  • 探针超时（30s 无响应）→ ANTHROPIC_BASE_URL 不可达或网络代理问题",
-        "  • 无输出 → claude 首次运行未完成 onboarding，请先在终端跑一次 `claude`",
+        backend.id === "codex"
+          ? [
+            "Codex 常见失败原因：",
+            "  • 未登录 → 终端运行 `codex login`（或配置 ~/.codex/auth.json 的 OPENAI_API_KEY）",
+            "  • 第三方提供方 → 检查 ~/.codex/config.toml 的 model_providers 与 env_key 对应变量",
+            "  • 网关限流/过载（529/429）→ 稍后重试，或换 API Key",
+            "  • 探针超时（30s 无响应）→ 提供方 baseUrl 不可达或网络代理问题"
+          ].join("\n")
+          : [
+            "本工具链默认使用第三方模型（如 GLM）。常见失败原因：",
+            "  • 网关限流/过载（529/429）→ 稍后重试，或换 API Key",
+            "  • 鉴权失败（401/403）→ settings.json 里 ANTHROPIC_AUTH_TOKEN 错或过期",
+            "  • 探针超时（30s 无响应）→ ANTHROPIC_BASE_URL 不可达或网络代理问题",
+            "  • 无输出 → claude 首次运行未完成 onboarding，请先在终端跑一次 `claude`",
+            "",
+            "修改 ~/.claude/settings.json 的 env 块即可，无需再去同步 Windows 注册表环境变量。"
+          ].join("\n"),
         "",
-        "修改 ~/.claude/settings.json 的 env 块即可，无需再去同步 Windows 注册表环境变量。",
-        "可在终端手动运行： " + quoteWindowsCommand([claudePath, "-p", "hello"])
+        "可在终端手动运行： " + quoteWindowsCommand([claudePath].concat(backend.manualTestArgs))
       ].filter(Boolean).join("\n"),
       20000
     );
   },
 
-  buildPrompt(mode, target, cacheRoot, preprocess) {
+  buildPrompt(mode, target, cacheRoot, preprocess, skillRoot) {
     const modeSpec = this.modes[mode];
     const title = target.parentItem.getField ? (target.parentItem.getField("title") || "") : "";
     const doi = target.parentItem.getField ? (target.parentItem.getField("DOI") || "") : "";
@@ -675,11 +774,12 @@ var ClaudeZoteroBridge = {
     ] : [];
 
     return [
-      "执行 Zotero PDF 一键阅读任务。不要探索 Zotero 写入 API；不要尝试创建 Zotero 条目；Zotero 插件会在 Claude Code 结束后自动挂回笔记。",
+      "执行 Zotero PDF 一键阅读任务。不要探索 Zotero 写入 API；不要尝试创建 Zotero 条目；Zotero 插件会在阅读引擎结束后自动挂回笔记。",
       "",
       "阅读模式：" + modeSpec.label,
       "内部命令：" + mode,
       "模式要求：" + modeSpec.instruction,
+      skillRoot ? "阅读规则目录（优先读取其中对应模式的规则文件）: " + skillRoot + "\\references\\" : "",
       "",
       "Zotero parent item key: " + target.parentItem.key,
       "Zotero PDF attachment key: " + target.pdfAttachment.key,
@@ -705,11 +805,11 @@ var ClaudeZoteroBridge = {
       fallbackDigest,
       fallbackDigest ? "" : "",
       "执行要求：",
-      "1. MinerU preprocessing has already been handled by the Zotero bridge before this Claude Code run. Do not run MinerU, uv, Python parsing scripts, curl, Node, or any PDF parser.",
+      "1. MinerU preprocessing has already been handled by the Zotero bridge before this run. Do not run MinerU, uv, Python parsing scripts, curl, Node, or any PDF parser.",
       "2. If the source Markdown exists, read it with bounded reads only. Do not dump the full Markdown into the log.",
       "3. If a degraded quickread digest is provided above, use only that digest and clearly mark the note as degraded fallback. Deepread and writing-read should never run without source Markdown.",
       "4. 不要运行写入脚本，不要创建临时正文文件，不要把正文放进 PowerShell 命令。",
-      "5. 最终回复必须包含完整阅读笔记，并且只输出一次下面的标记块；插件会在 Claude Code 结束后从日志提取并写入目标路径：" + noteMd,
+      "5. 最终回复必须包含完整阅读笔记，并且只输出一次下面的标记块；插件会在阅读引擎结束后从日志提取并写入目标路径：" + noteMd,
       "   ::claude-zotero-note-start::",
       "   <这里放完整 Markdown 阅读笔记，必须包含 YAML frontmatter>",
       "   ::claude-zotero-note-end::",
@@ -820,6 +920,11 @@ var ClaudeZoteroBridge = {
     }
     const path = item.getFilePath && item.getFilePath();
     return Boolean(path && path.toLowerCase().endsWith(".pdf"));
+  },
+
+  getBackend() {
+    const id = this.getPref("backend", "claude");
+    return this.backends[id] || this.backends.claude;
   },
 
   getPref(name, fallback) {
@@ -1086,10 +1191,10 @@ function isAbsoluteOrRelativePath(command) {
   return /[\\/]/.test(command) || /^[a-zA-Z]:/.test(command);
 }
 
-function resolveClaudePath(configuredPath) {
+function resolveCliPath(configuredPath, defaultCommand) {
   const command = String(configuredPath || "").trim();
   if (!command) {
-    return "claude";
+    return defaultCommand || "claude";
   }
   return command;
 }
@@ -1416,6 +1521,8 @@ function buildReadingStatusPayload(stage, context, extra) {
     parentItemKey: parentItem.key || "",
     pdfAttachmentKey: target.pdfAttachment ? (target.pdfAttachment.key || "") : "",
     title,
+    backend: context.backend ? context.backend.id : "",
+    engineLabel: context.backend ? context.backend.label : "",
     claudePath: context.claudePath || "",
     configuredClaudePath: context.configuredClaudePath || ""
   }, extra || {});
@@ -1461,13 +1568,13 @@ function sanitizeJsonString(value) {
     .replace(/(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "$1\uFFFD");
 }
 
-async function runClaudeProbe(claudePath) {
+async function runBackendProbe(backend, claudePath) {
   const cacheRoot = normalizeLocalPath(getCacheRoot());
   await ensureDirectory(cacheRoot);
-  const logPath = buildTempPath("claude-probe", ".log");
-  const runnerPath = buildTempPath("claude-probe", ".runner.vbs");
-  const env = buildBridgeEnv(cacheRoot);
-  const args = ["-p", "ok"];
+  const logPath = buildTempPath(backend.id + "-probe", ".log");
+  const runnerPath = buildTempPath(backend.id + "-probe", ".runner.vbs");
+  const env = buildBridgeEnv(cacheRoot, backend);
+  const args = backend.probeArgs.slice();
 
   // Use a short, deterministic prompt and a hard timeout. The previous version had no
   // timeout, so when the third-party gateway hung (529 overloaded, network stalls, etc.)
@@ -1513,8 +1620,10 @@ async function runClaudeProbe(claudePath) {
 
   // API-level errors: gateway returned an error response. The previous version treated
   // these as success because the claude process still exited 0 — that hid real auth/quota/
-  // overload failures from the user and gave a misleading "Claude Code 可用" message.
-  const apiErrorMatch = output.match(/API Error:\s*(\d{3})|overloaded_error|authentication_error|rate_limit_error|permission_error|invalid api key|该模型当前访问量过大|访问量过大|稍后再试|认证失败|鉴权失败|额度|限流/i);
+  // overload failures from the user and gave a misleading "可用" message.
+  // Patterns cover both claude (API Error: 529 ...) and codex (stream error, unexpected
+  // status, usage limit ...) output.
+  const apiErrorMatch = output.match(/API Error:\s*(\d{3})|overloaded_error|authentication_error|rate_limit_error|permission_error|invalid api key|该模型当前访问量过大|访问量过大|稍后再试|认证失败|鉴权失败|额度|限流|stream error|unexpected status|usage limit|exceeded your|not logged in|No API key|OPENAI_API_KEY|missing environment variable/i);
   if (apiErrorMatch) {
     return {
       ok: false,
@@ -1524,14 +1633,14 @@ async function runClaudeProbe(claudePath) {
     };
   }
 
-  // Empty output with no error and no timeout is suspicious — usually means claude is
-  // stuck on first-run onboarding (theme/consent prompt). Treat as not ready.
+  // Empty output with no error and no timeout is suspicious — usually means the CLI is
+  // stuck on first-run onboarding (theme/consent/login prompt). Treat as not ready.
   if (!output.trim()) {
     return {
       ok: false,
       output,
       logPath,
-      error: "claude produced no output — possibly stuck on first-run onboarding; run `claude` once interactively in a terminal to complete it"
+      error: backend.defaultCli + " produced no output — possibly stuck on first-run onboarding; run `" + backend.defaultCli + "` once interactively in a terminal to complete it"
     };
   }
 
@@ -1559,11 +1668,12 @@ function normalizeLocalPath(path) {
   return String(path || "").replace(/[\s\u00A0]+$/g, "");
 }
 
-function buildBridgeEnv(cacheRoot) {
+function buildBridgeEnv(cacheRoot, backend) {
   const root = normalizeLocalPath(cacheRoot);
 
   // Start with bridge-controlled vars: extend PATH, point uv at the cache, and strip
-  // Zotero's bundled Mozilla-Python pollution.
+  // Zotero's bundled Mozilla-Python pollution. These apply to both engines — the
+  // bridge itself runs uv/MinerU, and the agent's shells inherit this env too.
   const env = {
     PATH: root + ";" + getEnvironment("PATH"),
     UV_CACHE_DIR: root + "\\uv-cache",
@@ -1577,15 +1687,18 @@ function buildBridgeEnv(cacheRoot) {
     PYTHONPATH: ""
   };
 
-  // Overlay the env block from ~/.claude/settings.json. This is the single source of
-  // truth for Claude Code's third-party endpoint configuration (ANTHROPIC_BASE_URL /
-  // ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL / tier aliases / API_TIMEOUT_MS / etc.).
-  // Users no longer need to mirror these vars into the Windows user-level registry;
-  // whatever they put in settings.json is what the spawned claude.exe sees.
-  // settings.json values take precedence over anything inherited from Zotero's process.
-  const settingsEnv = readClaudeSettingsEnv();
-  for (const [key, value] of Object.entries(settingsEnv)) {
-    env[key] = String(value == null ? "" : value);
+  // Claude backend: overlay the env block from ~/.claude/settings.json. This is the
+  // single source of truth for Claude Code's third-party endpoint configuration
+  // (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL / tier aliases /
+  // API_TIMEOUT_MS / etc.). Users no longer need to mirror these vars into the Windows
+  // user-level registry; whatever they put in settings.json is what the spawned
+  // claude.exe sees.
+  // Codex backend: no overlay — codex reads ~/.codex/config.toml and auth.json itself.
+  if (!backend || backend.id === "claude") {
+    const settingsEnv = readClaudeSettingsEnv();
+    for (const [key, value] of Object.entries(settingsEnv)) {
+      env[key] = String(value == null ? "" : value);
+    }
   }
 
   return env;
@@ -1614,6 +1727,22 @@ function describeClaudeSettingsEnv() {
       lines.push("  " + key + " = " + env[key]);
     }
   }
+  return lines.join("\n");
+}
+
+// Codex reads its own configuration — bridge never injects env for it. Summarize the
+// presence of ~/.codex files (content never read here beyond existence) for the status
+// dialog so users can see at a glance whether codex is configured on this machine.
+function describeCodexConfig() {
+  const home = getHomePath();
+  if (!home) {
+    return "  (无法定位用户主目录)";
+  }
+  const lines = [];
+  const configPath = home + "\\.codex\\config.toml";
+  const authPath = home + "\\.codex\\auth.json";
+  lines.push("  " + configPath + " : " + (fileExists(configPath) ? "存在" : "不存在"));
+  lines.push("  " + authPath + " : " + (fileExists(authPath) ? "存在（内容不读取）" : "不存在（未 `codex login`，也未写入 OPENAI_API_KEY）"));
   return lines.join("\n");
 }
 
@@ -1669,6 +1798,7 @@ function stopProgressMonitor(timer) {
 }
 
 function inferProgressStatus(status) {
+  const engine = status.engineLabel || "Claude Code";
   if (fileExists(status.noteMdPath)) {
     return progressLine(4, "阅读笔记已生成，正在挂回 Zotero");
   }
@@ -1680,10 +1810,10 @@ function inferProgressStatus(status) {
   if (/MinerU|mineru|mineru_precise_parse|parse/i.test(tail)) {
     return progressLine(2, "MinerU 正在解析 PDF");
   }
-  if (/claude|anthropic|GLM|tokens?|tool/i.test(tail)) {
-    return progressLine(1, "Claude Code 已启动，正在准备阅读环境");
+  if (/claude|codex|anthropic|GLM|openai|tokens?|tool/i.test(tail)) {
+    return progressLine(1, engine + " 已启动，正在准备阅读环境");
   }
-  return progressLine(1, "正在启动 Claude Code");
+  return progressLine(1, "正在启动 " + engine);
 }
 
 function progressLine(step, text) {
@@ -1883,7 +2013,9 @@ function lastNonEmptyLine(text) {
 function buildFailureMessage(context) {
   const log = readLog(context.logPath);
   const tail = readTail(context.logPath);
+  const backend = context.backend || { id: "claude", label: "Claude Code", cliPref: "claudePath" };
   const base = [
+    "阅读引擎：" + backend.label,
     "当前 CLI 配置：" + context.configuredClaudePath,
     "实际执行路径：" + context.claudePath,
     "日志文件：" + context.logPath
@@ -1891,12 +2023,13 @@ function buildFailureMessage(context) {
 
   if (/rate.?limit|overloaded|429|usage limit|quota|credit|billing|额度|限流/i.test(log)) {
     return {
-      title: "Claude Code 用量限制",
+      title: backend.label + " 用量限制",
       message: [
-        "Claude Code CLI 返回用量/限流错误，阅读任务未继续。",
+        backend.label + " CLI 返回用量/限流错误，阅读任务未继续。",
         "",
-        "注意：本机使用第三方模型（如 GLM），限流由第三方网关决定。",
-        "请检查 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL 是否正确，以及第三方账户的额度。",
+        backend.id === "codex"
+          ? "请检查 ~/.codex/config.toml 中的模型提供方与 API Key 配置，以及对应账户的额度。"
+          : "注意：本机使用第三方模型（如 GLM），限流由第三方网关决定。请检查 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL 是否正确，以及第三方账户的额度。",
         "",
         base,
         "",
@@ -1909,10 +2042,12 @@ function buildFailureMessage(context) {
 
   if (/401|403|invalid api key|authentication|unauthorized|forbidden|auth/i.test(log)) {
     return {
-      title: "Claude Code 认证失败",
+      title: backend.label + " 认证失败",
       message: [
-        "Claude Code CLI 认证失败，阅读任务未继续。",
-        "请确认环境变量 ANTHROPIC_AUTH_TOKEN 与 ANTHROPIC_BASE_URL 配置正确，且 Zotero 启动时能继承这些环境变量。",
+        backend.label + " CLI 认证失败，阅读任务未继续。",
+        backend.id === "codex"
+          ? "请运行 `codex login` 或检查 ~/.codex/auth.json；使用第三方提供方时检查 config.toml 里模型提供方的 API Key 配置。"
+          : "请确认环境变量 ANTHROPIC_AUTH_TOKEN 与 ANTHROPIC_BASE_URL 配置正确，且 Zotero 启动时能继承这些环境变量。",
         "",
         base,
         "",
@@ -1925,11 +2060,15 @@ function buildFailureMessage(context) {
 
   if (/ANTHROPIC_BASE_URL|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_MODEL|environment variable/i.test(log) && /missing|not set|undefined|未设置/i.test(log)) {
     return {
-      title: "Claude Code 环境变量缺失",
+      title: backend.label + " 环境变量缺失",
       message: [
-        "Claude Code 缺少必要的环境变量，阅读任务未继续。",
-        "请配置：ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。",
-        "环境变量需在启动 Zotero 前注入（建议写入用户级环境变量）。",
+        backend.label + " 缺少必要的环境变量，阅读任务未继续。",
+        backend.id === "codex"
+          ? "请在 ~/.codex/config.toml 的模型提供方里配置 env_key，并在用户环境变量中设置对应的 API Key。"
+          : "请配置：ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL。",
+        backend.id === "codex"
+          ? ""
+          : "环境变量需在启动 Zotero 前注入（建议写入用户级环境变量）。",
         "",
         base,
         "",
@@ -1989,13 +2128,13 @@ function buildFailureMessage(context) {
   return {
     title: "阅读任务失败",
     message: [
-      "Claude Code CLI 可执行，但阅读流程失败。",
+      backend.label + " CLI 可执行，但阅读流程失败。",
       "",
       base,
       "",
       tail,
       "",
-      "可在 Zotero 高级设置中修改 extensions.claudeZoteroBridge.claudePath。",
+      "可在 Zotero 高级设置中修改 extensions.claudeZoteroBridge." + backend.cliPref + "。",
       "",
       readableError(context.error)
     ].join("\n")

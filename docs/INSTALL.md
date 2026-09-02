@@ -4,7 +4,7 @@
 
 This guide is for first-time users of Claude Zotero Reader. It walks through handing a Zotero PDF to MinerU for parsing, then letting Claude Code generate quick-read / deep-read / writing-level Markdown notes, and finally attaching the note back to the original Zotero item as a linked attachment.
 
-> **This project is a complete rewrite of [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader).** The upstream project drives OpenAI Codex CLI; this repo replaces the entire Codex layer with **Claude Code** (reaching a third-party Anthropic-compatible endpoint such as GLM via `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`), and redesigns file cleanup, status tracking, and rule-file structure. All Codex identifiers, login flows, and binaries are removed. If you are migrating from upstream, uninstall the old `codexzoterobridge-*.xpi` before installing this repo's `claudezoterobridge-*.xpi`.
+> **This project is a complete rewrite of [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader).** The upstream project drives OpenAI Codex CLI; this repo rebuilds the agent layer around **Claude Code** (reaching a third-party Anthropic-compatible endpoint such as GLM via `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`) as the default reading engine, and redesigns file cleanup, status tracking, and rule-file structure. Codex CLI is also supported as an optional, menu-selectable reading engine (see section 8.1). If you are migrating from upstream, uninstall the old `codexzoterobridge-*.xpi` before installing this repo's `claudezoterobridge-*.xpi`.
 
 ## Reading-note rules are plain Markdown — edit freely
 
@@ -250,7 +250,17 @@ After install, right-clicking a Zotero item or PDF attachment should reveal the 
 - 快读 (Quick read)
 - 精读 (Deep read)
 - 写作级精读 (Writing-level read)
-- 检查 Claude Code 状态... (Check Claude Code status...)
+- 阅读引擎：Claude Code / Codex (engine radio items; Claude Code by default)
+- 检查 <引擎> 状态... (Check engine status...)
+
+## 8.1 Switching to Codex (optional)
+
+The pipeline runs on Claude Code by default. To run it with the Codex CLI instead:
+
+1. Install the Codex CLI and run `codex login`; for third-party providers, configure `model_providers` in `~/.codex/config.toml` (Codex reads that file itself — the bridge injects no environment variables).
+2. In Zotero: right-click → 一键阅读 → 阅读引擎：Codex (stored in `extensions.claudeZoteroBridge.backend`).
+3. Verify with the 检查 Codex 状态... menu item.
+4. From then on 快读/精读/写作级精读 run via `codex exec`; note paths, Zotero attachment, and cleanup behavior are unchanged.
 
 If you later move the skill directory, just update `extensions.claudeZoteroBridge.skillRoot` — no need to reinstall the XPI. But if a new XPI version is released, you do need to reinstall it.
 
@@ -268,7 +278,7 @@ After a successful run, the PDF's directory keeps only these files (other interm
 
 ```text
 paper.pdf                # original PDF
-paper.md                 # MinerU-parsed Markdown (Claude's reading source)
+paper.md                 # MinerU-parsed Markdown (the engine's reading source)
 paper_mineru\
   └─ images\             # image assets referenced by the note
 paper_quickread.md       # quick-read note (also attached back to Zotero)
@@ -316,7 +326,8 @@ Meaning:
 - `mineruDownloadFailure: false`: MinerU result download did not fail.
 - `fallback: false`: did not fall back to Zotero full-text cache.
 - `zoteroLinked: true`: Markdown note was attached back to Zotero.
-- `claudePath`: actual Claude Code CLI path invoked.
+- `claudePath`: actual reading-engine CLI path invoked.
+- `backend` / `engineLabel`: which engine (Claude Code / Codex) ran this task.
 - `skillRoot`: skill directory the bridge used.
 - `mineruScriptPath`: MinerU parsing script path invoked.
 
@@ -371,7 +382,8 @@ claude --version
 If the terminal finds it but Zotero can't, set the Zotero preference:
 
 ```text
-extensions.claudeZoteroBridge.claudePath
+extensions.claudeZoteroBridge.claudePath      # Claude Code backend
+extensions.claudeZoteroBridge.codexPath       # Codex backend
 ```
 
 to the full path of `claude.cmd`, e.g.:
