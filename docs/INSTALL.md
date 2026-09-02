@@ -2,13 +2,13 @@
 
 **Languages:** English | [简体中文](INSTALL.zh-CN.md)
 
-This guide is for first-time users of Claude Zotero Reader. It walks through handing a Zotero PDF to MinerU for parsing, then letting Claude Code generate quick-read / deep-read / writing-level Markdown notes, and finally attaching the note back to the original Zotero item as a linked attachment.
+This guide is for first-time users of Claude Zotero Reader. It walks through handing a Zotero PDF to MinerU for parsing, then letting the reading engine (Claude Code by default, switchable to Codex) generate quick-read / deep-read Markdown notes, and finally attaching the note back to the original Zotero item as a linked attachment.
 
 > **This project is a complete rewrite of [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader).** The upstream project drives OpenAI Codex CLI; this repo rebuilds the agent layer around **Claude Code** (reaching a third-party Anthropic-compatible endpoint such as GLM via `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`) as the default reading engine, and redesigns file cleanup, status tracking, and rule-file structure. Codex CLI is also supported as an optional, menu-selectable reading engine (see section 8.1). If you are migrating from upstream, uninstall the old `codexzoterobridge-*.xpi` before installing this repo's `claudezoterobridge-*.xpi`.
 
 ## Reading-note rules are plain Markdown — edit freely
 
-The reading rules live in [`references/`](../references) at the repo root and are **plain Markdown files**. Claude Code reads them at runtime and follows whatever they say. They are not compiled, not parsed by a config loader, and not hidden behind a UI — they are the contract between you and the model.
+The reading rules live in [`references/`](../references) at the repo root and are **plain Markdown files**. The reading engine (Claude Code / Codex) reads them at runtime and follows whatever they say. They are not compiled, not parsed by a config loader, and not hidden behind a UI — they are the contract between you and the model.
 
 Edit them directly to change note behavior: add sections, change template headings, tighten or relax boundaries, switch languages, inject your own research style. Every change takes effect on the next run, no rebuild required.
 
@@ -17,11 +17,10 @@ Edit them directly to change note behavior: add sections, change template headin
 | [`references/global.md`](../references/global.md) | Source selection, MinerU entrypoints, output layout, cleanup rules — loaded every run |
 | [`references/quickread.md`](../references/quickread.md) | Quick-read purpose, length budget, **template headings** |
 | [`references/deepread.md`](../references/deepread.md) | Deep-read purpose, figure/table policy, **template headings** |
-| [`references/writing-read.md`](../references/writing-read.md) | Writing-level purpose, **template headings** for structure / writing-pattern / formula reuse analysis |
 | [`references/formula-style.md`](../references/formula-style.md) | LaTeX-in-Markdown conventions (`$...$` inline, `$$...$$` display), table-cell formula rules |
 | [`references/one-click.md`](../references/one-click.md) | Zotero one-click bridge protocol (marker block, what Claude must / must not do) |
 | [`references/zotero-attach.md`](../references/zotero-attach.md) | Manual-session Zotero attachment linking rules |
-| [`references/personal-research-workflow.md`](../references/personal-research-workflow.md) | Full Chinese walkthrough of the three-tier reading workflow; useful as a reference template |
+| [`references/personal-research-workflow.md`](../references/personal-research-workflow.md) | Full Chinese walkthrough of the two-tier reading workflow; useful as a reference template |
 
 The route table in [`SKILL.md`](../SKILL.md) decides which rule files Claude reads for each task mode. If you add a new mode or rename a file, update the table there too.
 
@@ -30,16 +29,17 @@ The route table in [`SKILL.md`](../SKILL.md) decides which rule files Claude rea
 | Component | Purpose |
 |---|---|
 | Zotero Desktop | Manages paper PDFs |
-| Zotero Bridge XPI | Installs into Zotero; provides the right-click menu, invokes Claude Code CLI, attaches notes back |
-| Claude Code CLI | Called by the bridge to generate reading notes |
-| Anthropic-compatible env vars | Lets Claude Code call a third-party model (`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`) |
+| Zotero Bridge XPI | Installs into Zotero; provides the right-click menu, invokes the reading-engine CLI, attaches notes back |
+| Reading-engine CLI (Claude Code by default, Codex optional) | Called by the bridge to generate reading notes |
+| Claude Code model config | `env` block in `~/.claude/settings.json` (`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`); read and injected by the bridge automatically |
+| Codex model config (optional) | `~/.codex/config.toml` and `~/.codex/auth.json` (read by the codex CLI itself; the bridge injects nothing) |
 | MinerU API Token | Uploads PDF and retrieves MinerU Markdown results |
 | uv | Runs the MinerU parsing script |
 | Claude Zotero Reader skill | Provides the MinerU script, reading rules, and Zotero bridge |
 
-Note: the Zotero bridge is an `.xpi` add-on installed inside Zotero's Add-ons manager, not inside Claude Code.
+Note: the Zotero bridge is an `.xpi` add-on installed inside Zotero's Add-ons manager, not inside the Claude Code / Codex CLI.
 
-## 2. Install Claude Code CLI
+## 2. Install the reading-engine CLI (Claude Code by default, Codex optional)
 
 Install Claude Code globally via npm:
 
@@ -61,32 +61,48 @@ extensions.claudeZoteroBridge.claudePath
 
 Set it to the full path of `claude.cmd` (on Windows typically `C:\Users\<you>\AppData\Roaming\npm\claude.cmd`).
 
-## 3. Configure a third-party model (GLM or other Anthropic-compatible gateway)
+### Optional: install the Codex CLI
 
-This toolchain calls a third-party Anthropic-compatible endpoint (e.g. Zhipu GLM) by default. Write these three variables to **user-level environment variables** so that Zotero, launched from the desktop, can inherit them:
+Only needed if you want to run the Codex engine (Claude Code is the default; skip this subsection otherwise):
 
 ```powershell
-[Environment]::SetEnvironmentVariable("ANTHROPIC_BASE_URL", "https://open.bigmodel.cn/api/anthropic", "User")
-[Environment]::SetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN", "your-gateway-api-key", "User")
-[Environment]::SetEnvironmentVariable("ANTHROPIC_MODEL", "glm-5.2", "User")
+npm install -g @openai/codex
+codex --version
+codex login
 ```
 
-After setting them, **fully exit Zotero and relaunch** (sign out / restart Explorer if necessary so the new env vars propagate).
+Third-party model providers are configured under `model_providers` in `~/.codex/config.toml` — see section 8.1. If Zotero later complains it can't find `codex`, configure `extensions.claudeZoteroBridge.codexPath` the same way.
 
-Quick self-check in a terminal:
+## 3. Configure a third-party model (GLM or other Anthropic-compatible gateway)
+
+This toolchain calls a third-party Anthropic-compatible endpoint (e.g. Zhipu GLM) by default. The model configuration lives in the `env` block of **`~/.claude/settings.json`** (`C:\Users\<you>\.claude\settings.json`); the Zotero bridge re-reads that file before every run and injects it into the spawned claude process. **No Windows user-level environment variables are needed.**
+
+```json
+{
+  "env": {
+    "ANTHROPIC_BASE_URL": "https://open.bigmodel.cn/api/anthropic",
+    "ANTHROPIC_AUTH_TOKEN": "your-gateway-api-key",
+    "ANTHROPIC_MODEL": "glm-5.2"
+  }
+}
+```
+
+Changes take effect on the **next reading run — no Zotero restart required**.
+
+Quick self-check in a terminal (the claude CLI itself also reads the settings.json env block):
 
 ```powershell
 claude -p "hello"
 ```
 
-If you get model output back, Claude Code can reach the third-party model. The Zotero bridge runs a similar probe before each reading task.
+If you get model output back, Claude Code can reach the third-party model. The Zotero bridge runs a similar probe before each reading task; the "检查 <引擎> 状态..." menu item shows which keys were resolved from settings.json, with tokens masked.
 
 ### Common configuration issues
 
-- `401 / authentication_error`: `ANTHROPIC_AUTH_TOKEN` is wrong or expired — regenerate it in the gateway dashboard.
+- `401 / authentication_error`: `ANTHROPIC_AUTH_TOKEN` in settings.json is wrong or expired — regenerate it in the gateway dashboard.
 - `404 / model not found`: `ANTHROPIC_MODEL` typo — confirm the model IDs the gateway supports.
 - `ECONNREFUSED / ENOTFOUND`: `ANTHROPIC_BASE_URL` domain or network proxy issue.
-- Zotero doesn't see the new variables: fully exit Zotero (including tray icon) and relaunch; reboot Windows if needed.
+- Malformed settings.json: the bridge silently falls back to an empty env block — if the status dialog reports the keys as unconfigured, validate the file's JSON first.
 - Never screenshot or paste `ANTHROPIC_AUTH_TOKEN` to anyone.
 
 ## 4. Install uv
@@ -222,7 +238,7 @@ Otherwise Zotero will report it can't find the MinerU script.
 
 ## 8. Install the Zotero bridge
 
-> As of 0.4.0 the XPI is named `claudezoterobridge-installable@polygon.org.xpi`. If you previously installed a 0.3.x `codexzoterobridge-*.xpi`, uninstall it in Zotero Add-ons before installing the new one.
+> As of 0.5.0 the XPI is named `claudezoterobridge-installable@polygon.org.xpi`. If you previously installed a 0.3.x `codexzoterobridge-*.xpi` or 0.4.x build, uninstall it in Zotero Add-ons before installing the new one.
 
 The repo ships a prebuilt XPI — install it directly:
 
@@ -249,7 +265,6 @@ After install, right-clicking a Zotero item or PDF attachment should reveal the 
 
 - 快读 (Quick read)
 - 精读 (Deep read)
-- 写作级精读 (Writing-level read)
 - 阅读引擎：Claude Code / Codex (engine radio items; Claude Code by default)
 - 检查 <引擎> 状态... (Check engine status...)
 
@@ -260,7 +275,7 @@ The pipeline runs on Claude Code by default. To run it with the Codex CLI instea
 1. Install the Codex CLI and run `codex login`; for third-party providers, configure `model_providers` in `~/.codex/config.toml` (Codex reads that file itself — the bridge injects no environment variables).
 2. In Zotero: right-click → 一键阅读 → 阅读引擎：Codex (stored in `extensions.claudeZoteroBridge.backend`).
 3. Verify with the 检查 Codex 状态... menu item.
-4. From then on 快读/精读/写作级精读 run via `codex exec`; note paths, Zotero attachment, and cleanup behavior are unchanged.
+4. From then on 快读/精读 run via `codex exec`; note paths, Zotero attachment, and cleanup behavior are unchanged.
 
 If you later move the skill directory, just update `extensions.claudeZoteroBridge.skillRoot` — no need to reinstall the XPI. But if a new XPI version is released, you do need to reinstall it.
 
@@ -269,7 +284,7 @@ If you later move the skill directory, just update `extensions.claudeZoteroBridg
 Pick a small PDF for the first test.
 
 1. Select a Zotero item with a PDF attachment.
-2. Right-click → 一键阅读 → 检查 Claude Code 状态...; the probe should succeed.
+2. Right-click → 一键阅读 → 检查 Claude Code 状态... (label adapts to the selected engine); the probe should succeed.
 3. Right-click → 一键阅读 → 快读.
 4. Wait for the progress notification.
 5. Inspect the generated files in the Zotero storage directory of the PDF.
@@ -285,7 +300,7 @@ paper_quickread.md       # quick-read note (also attached back to Zotero)
 paper_quickread.status.json   # run-state record
 ```
 
-For `精读` the filenames are `paper_deepread.md` + `paper_deepread.status.json`; for `写作级精读` it's `paper_writing-read.md`.
+For `精读` the filenames are `paper_deepread.md` + `paper_deepread.status.json`.
 
 **Automatic cleanup policy**: After MinerU parsing, `paper_mineru/` keeps only `images/` — all `<uuid>_*.json`, `<uuid>_origin.pdf`, `full.md`, and similar intermediates are deleted by the parser script. After the note is attached back, the bridge deletes the outer `paper_mineru_task_result.json` and `claude-zotero-reader-*.log` files. To keep logs for debugging, set Zotero preference `extensions.claudeZoteroBridge.cleanupLogs = false`.
 
@@ -301,7 +316,6 @@ uv run --python 3.12 python scripts/mineru_precise_parse.py --cleanup-only "<pat
 |---|---|---|
 | 快读 Quick read | Deciding if the paper is worth deeper reading | Conclusion, relevance, method value, recommendation |
 | 精读 Deep read | Turning the paper into reusable research notes | Problem, method chain, data, figures, formulas, limitations |
-| 写作级精读 Writing-level | Preparing material for writing a paper or survey | Article structure, expressions, figure organization, reusable writing patterns |
 
 If a note with the same name already exists, the bridge skips it to avoid overwriting.
 
@@ -331,7 +345,7 @@ Meaning:
 - `skillRoot`: skill directory the bridge used.
 - `mineruScriptPath`: MinerU parsing script path invoked.
 
-`noteMarkerWarning: true` is a known non-blocking condition meaning Claude's log contained multiple note-marker blocks; the bridge extracts the final valid one. As long as the `.md` is generated and `stage` is `completed`, it's harmless.
+`noteMarkerWarning: true` is a known non-blocking condition meaning the engine log contained multiple note-marker blocks; the bridge extracts the final valid one. As long as the `.md` is generated and `stage` is `completed`, it's harmless.
 
 ## 12. Final self-check
 
@@ -341,15 +355,15 @@ After install, run these in order:
 claude --version
 claude -p "hello"
 uv --version
-echo $env:ANTHROPIC_BASE_URL
-echo $env:ANTHROPIC_MODEL
 echo $env:MINERU_API_TOKEN
+codex --version   # optional: only needed when using the Codex engine
 ```
 
 Then confirm:
 
 - Zotero has `claudezoterobridge-installable@polygon.org.xpi` installed.
 - The one-click reading submenu is visible in Zotero's right-click menu.
+- Claude Code engine: the `env` block of `~/.claude/settings.json` has the `ANTHROPIC_*` keys; Codex engine: `codex login` done or `~/.codex/config.toml` configured.
 - If the skill isn't at the default path, `extensions.claudeZoteroBridge.skillRoot` points to the correct directory.
 - A quickread on a small PDF yields `.status.json` with `stage: completed`.
 
@@ -364,14 +378,22 @@ Check in order:
 3. Are you right-clicking a Zotero item or PDF attachment (not empty space in a collection)?
 4. Is the XPI the `claudezoterobridge-installable@polygon.org.xpi` from this repo?
 
-### Zotero says Claude Code is unavailable / auth failed
+### Zotero says the reading engine is unavailable / auth failed
+
+Claude Code engine:
 
 1. Run `claude -p "hello"` in a terminal to confirm it returns model output.
-2. Confirm the user-level env vars `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` are set.
-3. **Fully exit Zotero and relaunch** so it inherits the user env vars.
+2. Confirm the `env` block in `~/.claude/settings.json` has correct `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL` values (the status dialog masks tokens).
+3. settings.json changes take effect on the next run — no Zotero restart needed; if it still fails, validate the file's JSON.
+
+Codex engine:
+
+1. Run `codex exec --skip-git-repo-check "hello"` in a terminal to confirm it returns model output.
+2. Confirm `codex login` has been done (or `~/.codex/auth.json` is valid); with third-party providers, check the `model_providers` config in `~/.codex/config.toml`.
+3. See section 8.1 for details.
 4. If using a third-party gateway, verify account quota and API key status.
 
-### Zotero can't find Claude Code CLI
+### Zotero can't find the Claude Code / Codex CLI
 
 Check:
 
@@ -439,9 +461,9 @@ $env:MINERU_API_TOKEN="..."
 
 desktop-launched Zotero won't see it. Use a user-level env var instead.
 
-### Claude Code returns rate-limit / quota errors
+### The reading engine returns rate-limit / quota errors
 
-This is not a MinerU or Zotero issue. Third-party gateways (e.g. GLM) enforce their own quotas and rate limits. Wait for quota to reset, or switch to a gateway / API key with available quota.
+This is not a MinerU or Zotero issue. Third-party gateways (e.g. GLM) and Codex providers enforce their own quotas and rate limits. Wait for quota to reset, or switch to a gateway / provider / API key with available quota.
 
 ### If `paper.md` exists, will it re-parse?
 
@@ -451,13 +473,19 @@ No. For `paper.pdf`, if `paper.md` exists in the same directory, the bridge uses
 
 The bridge skips the existing note to avoid overwriting. To regenerate, handle the old note file manually first.
 
+### Why is the local `.md` still there after deleting the note attachment in Zotero?
+
+Notes are attached as **linked attachments**: Zotero only stores a pointer record to the local path; the file itself lives next to the PDF. Deleting the attachment item in Zotero removes only the pointer — **the `.md` on disk is never deleted**. This is Zotero's designed behavior for linked attachments (files outside Zotero storage may be referenced by other tools), not a plugin bug.
+
+To fully delete a note: delete the attachment item in Zotero **and** delete the local `.md` file manually. Note that if you delete only the Zotero item but keep the file, re-clicking the same mode skips it ("已存在") — the note is neither regenerated nor re-linked.
+
 ### Generated Markdown shows garbled Chinese
 
 Open it in a UTF-8-aware editor like VS Code, Typora, or Obsidian. The Windows console or older editors may just render the encoding wrongly — the file itself is fine.
 
 ### Where are the log files?
 
-Logs live next to the PDF in the Zotero storage directory. Typical names (when `cleanupLogs` is `false`):
+Task logs live next to the PDF in the Zotero storage directory. Typical names:
 
 ```text
 claude-zotero-reader-quickread-*.log
@@ -467,5 +495,9 @@ claude-zotero-reader-deepread-mineru-*.log
 paper_quickread.status.json
 paper_deepread.status.json
 ```
+
+Note: with the default config (`cleanupLogs = true`) logs are auto-deleted after a successful run and only kept on failure; set `extensions.claudeZoteroBridge.cleanupLogs` to `false` to keep them for debugging.
+
+Engine probe logs live under the cache directory `%LOCALAPPDATA%\claude-zotero-reader-cache\` (`claude-probe-*.log` / `codex-probe-*.log`).
 
 When debugging, start with `.status.json`, then `*-mineru-*.log`, then the regular `claude-zotero-reader-*.log`.

@@ -4,15 +4,15 @@
 
 > **Origin declaration.** This project is a rewrite version of [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader). The upstream project drives OpenAI Codex CLI; this fork rebuilds the agent layer around **Claude Code** (running on a third-party Anthropic-compatible endpoint such as GLM) as the default engine, and reworks the file-cleanup, status-tracking, and rule-file structure. Codex CLI is also supported as an optional, selectable reading engine via the Zotero menu.
 
-> **⚠️ i18n status.** The workflow currently **defaults to Chinese**: the Zotero one-click menu labels (`快读` / `精读` / `写作级精读` / engine selection / status check), the bridge prompt templates, the `references/*.md` rule files' template headings, and the default note output are all written in Chinese. A full English-language workflow (English menu labels, English prompt templates, English default rule files) is **TODO** — not yet implemented. The English README and `docs/INSTALL.md` are documentation-only translations; they do not switch the runtime language. If you need an English workflow today, edit `references/*.md` and the prompt strings in `bridge-src/bootstrap.js` yourself.
+> **⚠️ i18n status.** The workflow currently **defaults to Chinese**: the Zotero one-click menu labels (`快读` / `精读` / engine selection / status check), the bridge prompt templates, the `references/*.md` rule files' template headings, and the default note output are all written in Chinese. A full English-language workflow (English menu labels, English prompt templates, English default rule files) is **TODO** — not yet implemented. The English README and `docs/INSTALL.md` are documentation-only translations; they do not switch the runtime language. If you need an English workflow today, edit `references/*.md` and the prompt strings in `bridge-src/bootstrap.js` yourself.
 
-Claude Zotero Reader is a Claude Code skill for reading Zotero PDF attachments through a Zotero + MinerU + Markdown workflow. It converts academic PDFs to MinerU Markdown, then creates quick-read, deep-read, or writing-level reading notes while keeping Zotero as the source library.
+Claude Zotero Reader is a Claude Code skill for reading Zotero PDF attachments through a Zotero + MinerU + Markdown workflow. It converts academic PDFs to MinerU Markdown, then creates quick-read or deep-read reading notes while keeping Zotero as the source library.
 
 ![Claude Zotero Reader workflow](docs/images/claude-zotero-reader-workflow.svg)
 
 ## Example Gallery
 
-The skill adds a Zotero one-click reading menu and writes generated Markdown notes back as Zotero linked attachments. A single PDF can produce quick-read, deep-read, and writing-level reading notes for different research needs.
+The skill adds a Zotero one-click reading menu and writes generated Markdown notes back as Zotero linked attachments. A single PDF can produce quick-read and deep-read reading notes for different research needs.
 
 <p>
   <img src="docs/images/example-zotero-linked-notes.png" alt="Generated notes attached in Zotero" width="50%">
@@ -36,17 +36,6 @@ Deep read is for understanding the paper's argument, method route, evidence, and
   </tr>
 </table>
 
-### Writing-Level Read
-
-Writing-level read focuses on reusable writing logic. It breaks down article structure, evidence placement, argument flow, and sentence patterns that can be adapted without copying.
-
-<table>
-  <tr>
-    <td width="100%"><img src="docs/images/example-writing-read-structure.png" alt="Writing-level structure analysis example"></td>
-    <td width="100%"></td>
-  </tr>
-</table>
-
 Important distinction: the Zotero Bridge XPI must be installed in Zotero. On the Claude Code side, users need Claude Code CLI plus the `claude-zotero-reader` skill. Claude Code is configured to talk to a third-party Anthropic-compatible endpoint (e.g. GLM) via environment variables — there is no interactive `login` flow.
 
 ## Reading-Note Rules Are Plain Markdown — Edit Freely
@@ -60,11 +49,10 @@ Edit them to fit your workflow. Add a section, change the template headings, tig
 | [`references/global.md`](references/global.md) | Source selection, MinerU entrypoints, output layout, cleanup rules — applied to every run |
 | [`references/quickread.md`](references/quickread.md) | Quick-read purpose, length budget, **template headings** (`快读结论` / `是否相关` / `一句话总结` / `研究问题` / `主要方法` / `主要结论` / `是否值得精读` / `判断理由` / `快读风险与回查建议` / `保存前自检`) |
 | [`references/deepread.md`](references/deepread.md) | Deep-read purpose, figure/table policy, **template headings** (`一句话总结` / `研究背景与问题` / `核心研究目标` / `方法路线` / `数据来源与研究对象` / `关键模型 / 公式` / `关键图表解读` / `主要结果` / `作者结论` / `创新点` / `局限性` / `可复用内容` / `MinerU/OCR 解析风险` / `保存前自检`) |
-| [`references/writing-read.md`](references/writing-read.md) | Writing-level purpose, **template headings** for structure / writing-pattern / formula reuse analysis |
 | [`references/formula-style.md`](references/formula-style.md) | LaTeX-in-Markdown conventions (`$...$` inline, `$$...$$` display), table-cell formula rules |
 | [`references/one-click.md`](references/one-click.md) | The Zotero one-click bridge protocol (marker block, what Claude must / must not do) |
 | [`references/zotero-attach.md`](references/zotero-attach.md) | Manual-session Zotero attachment linking rules |
-| [`references/personal-research-workflow.md`](references/personal-research-workflow.md) | Long-form Chinese walkthrough of the three-tier reading workflow; useful as a reference template |
+| [`references/personal-research-workflow.md`](references/personal-research-workflow.md) | Long-form Chinese walkthrough of the two-tier reading workflow; useful as a reference template |
 
 The route table in [`SKILL.md`](SKILL.md) decides which files Claude reads for each task mode. If you add a new mode or rename a file, update the table there too.
 
@@ -138,6 +126,20 @@ uv run --python 3.12 python scripts/mineru_precise_parse.py --cleanup-only "<pat
 
 Set Zotero preference `extensions.claudeZoteroBridge.cleanupLogs = false` to keep logs after success for debugging.
 
+## Deleting Notes: Linked Attachments Never Touch Disk Files
+
+Reading notes are attached back to Zotero as **linked attachments** (`Zotero.Attachments.linkFromFile`). Zotero stores only a pointer record pointing at the local path; the note file itself lives next to the PDF, outside Zotero's storage.
+
+Therefore, when you delete the note attachment under a Zotero item:
+
+- **Only the pointer record is removed — the local `<stem>_<mode>.md` file is never deleted.** Zotero deliberately never touches files outside its own storage for linked attachments (they may be referenced by other tools such as Obsidian).
+- This is Zotero's designed behavior for linked attachments, not a plugin bug. Stored/imported attachments are the only kind whose files Zotero deletes along with the item.
+
+Practical implications:
+
+- To fully delete a note: delete the attachment item in Zotero **and** delete the local `.md` file manually.
+- If you delete only the Zotero item but keep the local file, clicking the same reading mode again will **skip it** ("已存在") — the skip check is based on the local file, not the Zotero item, so the note is neither regenerated nor re-linked. Delete the local file too if you want a fresh run.
+
 ## License
 
 Claude Zotero Reader is released under the MIT License. See [LICENSE](LICENSE).
@@ -150,15 +152,15 @@ Claude Zotero Reader is released under the MIT License. See [LICENSE](LICENSE).
 
 > **来源声明。** 本项目是 [`zxc-heu/mineru-zotero-reader`](https://github.com/zxc-heu/mineru-zotero-reader) 的重写版。上游项目驱动 OpenAI Codex CLI；本仓库把 agent 层重构为以 **Claude Code**（通过第三方 Anthropic 兼容端点，如 GLM）为默认引擎，并重新设计了文件清理、状态记录、规则文件结构。Codex CLI 也作为可选阅读引擎保留，可在 Zotero 菜单中切换。
 
-> **ℹ️ 国际化状态。** 当前工作流**默认中文**：Zotero 一键阅读菜单标签（`快读` / `精读` / `写作级精读` / `阅读引擎切换` / `状态检查`）、bridge 的 prompt 模板、`references/*.md` 规则文件的模板小标题、笔记默认输出全部是中文。完整的英文工作流（英文菜单标签、英文 prompt 模板、英文默认规则文件）是 **TODO**，尚未实现。本仓库的英文 README 和 `docs/INSTALL.md` 只是文档级翻译，**不会切换运行时语言**。如果你现在就需要英文工作流，请自行编辑 `references/*.md` 与 `bridge-src/bootstrap.js` 中的 prompt 字符串。
+> **ℹ️ 国际化状态。** 当前工作流**默认中文**：Zotero 一键阅读菜单标签（`快读` / `精读` / `阅读引擎切换` / `状态检查`）、bridge 的 prompt 模板、`references/*.md` 规则文件的模板小标题、笔记默认输出全部是中文。完整的英文工作流（英文菜单标签、英文 prompt 模板、英文默认规则文件）是 **TODO**，尚未实现。本仓库的英文 README 和 `docs/INSTALL.md` 只是文档级翻译，**不会切换运行时语言**。如果你现在就需要英文工作流，请自行编辑 `references/*.md` 与 `bridge-src/bootstrap.js` 中的 prompt 字符串。
 
-Claude Zotero Reader 是一个 Claude Code skill，通过 Zotero + MinerU + Markdown 工作流阅读 Zotero 中的 PDF 附件。它把学术论文 PDF 转成 MinerU Markdown，再生成快读、精读或写作级精读笔记，同时让 Zotero 继续作为文献主库。
+Claude Zotero Reader 是一个 Claude Code skill，通过 Zotero + MinerU + Markdown 工作流阅读 Zotero 中的 PDF 附件。它把学术论文 PDF 转成 MinerU Markdown，再生成快读或精读笔记，同时让 Zotero 继续作为文献主库。
 
 ![Claude Zotero Reader 工作流](docs/images/claude-zotero-reader-workflow.svg)
 
 ## 示例画廊
 
-这个 skill 在 Zotero 里添加了一键阅读右键菜单，并把生成的 Markdown 笔记作为 linked attachment 挂回 Zotero。同一篇 PDF 可以按需生成快读、精读、写作级精读三种笔记。
+这个 skill 在 Zotero 里添加了一键阅读右键菜单，并把生成的 Markdown 笔记作为 linked attachment 挂回 Zotero。同一篇 PDF 可以按需生成快读、精读两种笔记。
 
 <p>
   <img src="docs/images/example-zotero-linked-notes.png" alt="挂回 Zotero 的笔记" width="50%">
@@ -181,16 +183,6 @@ Claude Zotero Reader 是一个 Claude Code skill，通过 Zotero + MinerU + Mark
   </tr>
 </table>
 
-### 写作级精读
-
-写作级精读关注可复用的写作逻辑：文章结构、证据组织、论证流、可改写但不必照搬的句式。
-
-<table>
-  <tr>
-    <td width="100%"><img src="docs/images/example-writing-read-structure.png" alt="写作级结构拆解示例"></td>
-  </tr>
-</table>
-
 关键区别：Zotero 必须安装 Zotero Bridge XPI；Claude Code 端需要 Claude Code CLI 加上 `claude-zotero-reader` skill。Claude Code 通过环境变量接入第三方 Anthropic 兼容端点（如 GLM）——没有交互式 `login` 流程。
 
 ## 阅读笔记规则就是普通 Markdown —— 自由编辑
@@ -204,11 +196,10 @@ Claude Zotero Reader 是一个 Claude Code skill，通过 Zotero + MinerU + Mark
 | [`references/global.md`](references/global.md) | 源选择、MinerU 入口、输出布局、清理规则 —— 每次运行都加载 |
 | [`references/quickread.md`](references/quickread.md) | 快读目的、字数边界、**模板小标题**（`快读结论` / `是否相关` / `一句话总结` / `研究问题` / `主要方法` / `主要结论` / `是否值得精读` / `判断理由` / `快读风险与回查建议` / `保存前自检`） |
 | [`references/deepread.md`](references/deepread.md) | 精读目的、图表策略、**模板小标题**（`一句话总结` / `研究背景与问题` / `核心研究目标` / `方法路线` / `数据来源与研究对象` / `关键模型 / 公式` / `关键图表解读` / `主要结果` / `作者结论` / `创新点` / `局限性` / `可复用内容` / `MinerU/OCR 解析风险` / `保存前自检`） |
-| [`references/writing-read.md`](references/writing-read.md) | 写作级精读目的、**模板小标题**（结构拆解 / 写作模式 / 公式与图表复用） |
 | [`references/formula-style.md`](references/formula-style.md) | Markdown 内 LaTeX 约定（行内 `$...$`，独立 `$$...$$`），表格单元公式规则 |
 | [`references/one-click.md`](references/one-click.md) | Zotero 一键阅读桥接协议（标记块、Claude 该做/不该做的事） |
 | [`references/zotero-attach.md`](references/zotero-attach.md) | 普通会话里手动挂回 Zotero 的规则 |
-| [`references/personal-research-workflow.md`](references/personal-research-workflow.md) | 三层阅读流程（快读/精读/写作级精读）的完整中文说明，可作为模板参考 |
+| [`references/personal-research-workflow.md`](references/personal-research-workflow.md) | 两层阅读流程（快读/精读）的完整中文说明，可作为模板参考 |
 
 [`SKILL.md`](SKILL.md) 里的"路由表"决定每种任务模式下 Claude 读取哪些规则文件。如果你新增了模式或重命名了文件，记得同步更新这个表。
 
@@ -281,6 +272,20 @@ uv run --python 3.12 python scripts/mineru_precise_parse.py --cleanup-only "<路
 ```
 
 如果想保留日志用于排错，把 Zotero 偏好 `extensions.claudeZoteroBridge.cleanupLogs` 设为 `false`。
+
+## 删除笔记：链接附件永不触碰磁盘文件
+
+阅读笔记以**链接附件**（`Zotero.Attachments.linkFromFile`）的形式挂回 Zotero。Zotero 库里只保存一条指向本地路径的指针记录；笔记文件本体在 PDF 同目录，不在 Zotero 存储内。
+
+因此，在 Zotero 条目下删除笔记附件时：
+
+- **只删除指针记录，本地 `<stem>_<mode>.md` 文件不会被删除。** Zotero 对链接附件有意如此设计——文件在 Zotero 自己的 storage 之外，可能还被 Obsidian 等其他工具引用，Zotero 绝不越界删除。
+- 这是 Zotero 链接附件的设计行为，不是插件 bug。只有"存储/导入型附件"才会随条目删除连带删文件。
+
+实际影响：
+
+- 想彻底删除一篇笔记：在 Zotero 里删除附件条目，**并**手动删除本地 `.md` 文件，两步缺一不可。
+- 只删 Zotero 条目而保留本地文件时，再次点击同一阅读模式会**直接跳过**（“已存在”）——跳过判断依据是本地文件而非 Zotero 条目，笔记既不会重新生成，也不会自动重新挂回。想重新生成，把本地文件一并删除后再点击。
 
 ## 许可证
 

@@ -29,7 +29,6 @@ The bridge writes sibling status files:
 ```text
 paper_quickread.status.json
 paper_deepread.status.json
-paper_writing-read.status.json
 ```
 
 Logs can contain full note blocks. The bridge extracts the last complete valid block. Do not bulk-delete logs.

@@ -35,7 +35,6 @@ Reading notes are separate files:
 ```text
 paper_quickread.md
 paper_deepread.md
-paper_writing-read.md
 ```
 
 ## Cleanup Rules

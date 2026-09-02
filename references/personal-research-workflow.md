@@ -2,7 +2,7 @@
 
 ## 4. 文献阅读流程
 
-文献阅读分为三层：快读、精读、写作级精读。
+文献阅读分为两层：快读、精读。
 
 ### 4.0 PDF 读取预处理：Zotero PDF -> MinerU Markdown
 
@@ -149,45 +149,4 @@ usable_for: [Introduction, Methods, Results, Discussion]
 # 对小论文选题的启发
 
 # 后续应追踪文献
-```
-
-## 4.3 写作级精读
-
-用于目标期刊论文模仿和小论文写作准备。
-
-写作级精读输入优先使用 MinerU 生成的 `.md` 文件；涉及图表安排、公式呈现和版式模仿时，可回查 `_mineru` 目录中的完整解析资源。
-
-### 写作级精读模板
-
-```markdown
----
-title:
-authors:
-year:
-journal:
-doi:
-zotero_key:
-citekey:
-target_use: 写作级精读
----
-
-# 文章结构拆解
-
-# Introduction 写法
-
-# Methods 写法
-
-# Results 组织方式
-
-# Discussion 论证方式
-
-# 图表安排
-
-# 公式与模型呈现方式
-
-# 高频表达
-
-# 可模仿但不能照搬的句式
-
-# 该文对我论文写作的启发
 ```

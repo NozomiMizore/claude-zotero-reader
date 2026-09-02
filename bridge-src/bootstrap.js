@@ -15,11 +15,6 @@ var ClaudeZoteroBridge = {
       label: "精读",
       filename: "_deepread.md",
       instruction: "精读：把论文转化为可复用的研究知识，输出结构化精读笔记。"
-    },
-    "writing-read": {
-      label: "写作级精读",
-      filename: "_writing-read.md",
-      instruction: "写作级精读：分析论文结构、方法、图表、公式和可复用写作模式，输出写作级阅读笔记。"
     }
   },
 
@@ -194,7 +189,7 @@ var ClaudeZoteroBridge = {
     const subPopup = createXULElement(doc, "menupopup");
     subPopup.setAttribute("id", "claude-zotero-bridge-read-popup");
 
-    for (const mode of ["quickread", "deepread", "writing-read"]) {
+    for (const mode of ["quickread", "deepread"]) {
       const item = createXULElement(doc, "menuitem");
       item.setAttribute("id", "claude-zotero-bridge-read-" + mode);
       item.setAttribute("data-claude-reading-mode", mode);
@@ -749,13 +744,9 @@ var ClaudeZoteroBridge = {
       "快读笔记也必须包含“保存前自检”小节：检查中文 UTF-8、frontmatter、快读边界、关键图路径（若有）和后续回查建议。",
       "写入阅读笔记后只检查目标笔记文件是否存在；不要预览、二次读取或继续润色输出文件。"
     ] : [];
-    const richReadingRules = mode === "deepread" || mode === "writing-read" ? [
-      mode === "deepread"
-        ? "精读角色：你是\"第一性原理思考者 + 顶级生信/机器学习论文审稿人 + 论文复现工程师\"。"
-        : "写作级精读角色：你是\"写作学家 + 顶级论文结构分析师\"。",
-      mode === "deepread"
-        ? "精读严格遵循 references/deepread.md 的 0–19 节结构（论文基本信息 / 一句话概括 / Task / Challenge / Motivation / Insight & Novelty / Method / Experiments / Figures & Tables / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性 / 复现路线 / 对自己研究的启发 / 审稿人评价 / 关键结论速览 / 术语表 / 参考链接）。不要改一级标题文字，不要合并节，不要漏节。"
-        : "写作级精读遵循 references/writing-read.md 的结构（文章结构拆解 / Introduction 写法 / Methods 写法 / Results 组织 / Discussion 论证 / 图表安排 / 公式与模型呈现 / 高频表达 / 可模仿但不能照搬的句式 / 该文对我写作的启发）。",
+    const richReadingRules = mode === "deepread" ? [
+      "精读角色：你是\"第一性原理思考者 + 顶级生信/机器学习论文审稿人 + 论文复现工程师\"。",
+      "精读严格遵循 references/deepread.md 的 0–19 节结构（论文基本信息 / 一句话概括 / Task / Challenge / Motivation / Insight & Novelty / Method / Experiments / Figures & Tables / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性 / 复现路线 / 对自己研究的启发 / 审稿人评价 / 关键结论速览 / 术语表 / 参考链接）。不要改一级标题文字，不要合并节，不要漏节。",
       "图像策略：按论文证据需要选择关键图，不设置固定嵌图数量。",
       "必须检查源 Markdown 图片链接和 _mineru/images 资源；不能只根据图号概括图表。",
       "关键图表解读不能只列图号，必须说明图回答了什么问题、支撑什么结论、在论文论证链中处于什么位置。",
@@ -769,8 +760,8 @@ var ClaudeZoteroBridge = {
       "记录 MinerU/OCR 解析风险：公式识别异常、图表切分错误、caption 不完整、表格丢列、图片路径缺失或中文/英文编码异常。",
       "所有结论必须能在论文中找到依据；论文未说明的字段（DOI / 代码仓库 / 数据集等）一律写\"论文未说明\"，严禁编造。",
       "区分\"作者原文结论\"和\"你自己作为审稿人/复现工程师的分析\"；后者要明确标注。",
-      "精读和写作级精读笔记必须包含\"保存前自检\"小节（或等价的质量控制清单），并真的逐项过一遍。",
-      "保存前自检：中文应为可读 UTF-8，嵌入图片路径应能相对笔记位置解析，独立公式应使用成对 $$，图表说明应包含证据作用，Markdown 表格内不得承载完整公式。笔记物理文件名由桥接器固定为 <pdfstem>_deepread.md 或 <pdfstem>_writing-read.md；忽略用户原始 prompt 里\"论文第一作者_年份_关键词_阅读笔记.md\"的命名规则，frontmatter/正文 H1 也不要用该格式作为 document title。"
+      "精读笔记必须包含\"保存前自检\"小节（或等价的质量控制清单），并真的逐项过一遍。",
+      "保存前自检：中文应为可读 UTF-8，嵌入图片路径应能相对笔记位置解析，独立公式应使用成对 $$，图表说明应包含证据作用，Markdown 表格内不得承载完整公式。笔记物理文件名由桥接器固定为 <pdfstem>_deepread.md；忽略用户原始 prompt 里\"论文第一作者_年份_关键词_阅读笔记.md\"的命名规则，frontmatter/正文 H1 也不要用该格式作为 document title。"
     ] : [];
 
     return [
@@ -795,7 +786,7 @@ var ClaudeZoteroBridge = {
       quickreadRules.length ? "快读模式约束：" : "",
       ...quickreadRules,
       quickreadRules.length ? "" : "",
-      richReadingRules.length ? "精读/写作级精读质量约束：" : "",
+      richReadingRules.length ? "精读质量约束：" : "",
       ...richReadingRules,
       richReadingRules.length ? "" : "",
       quickreadDigest ? "快读材料摘录（插件已从源 Markdown 有界提取；优先使用这部分，不要再完整读取源 Markdown）：" : "",
@@ -807,7 +798,7 @@ var ClaudeZoteroBridge = {
       "执行要求：",
       "1. MinerU preprocessing has already been handled by the Zotero bridge before this run. Do not run MinerU, uv, Python parsing scripts, curl, Node, or any PDF parser.",
       "2. If the source Markdown exists, read it with bounded reads only. Do not dump the full Markdown into the log.",
-      "3. If a degraded quickread digest is provided above, use only that digest and clearly mark the note as degraded fallback. Deepread and writing-read should never run without source Markdown.",
+      "3. If a degraded quickread digest is provided above, use only that digest and clearly mark the note as degraded fallback. Deepread should never run without source Markdown.",
       "4. 不要运行写入脚本，不要创建临时正文文件，不要把正文放进 PowerShell 命令。",
       "5. 最终回复必须包含完整阅读笔记，并且只输出一次下面的标记块；插件会在阅读引擎结束后从日志提取并写入目标路径：" + noteMd,
       "   ::claude-zotero-note-start::",
@@ -1503,8 +1494,7 @@ function truncateText(text, maxLength) {
 function noteMarkdownPath(pdfPath, mode) {
   const suffixes = {
     quickread: "_quickread.md",
-    deepread: "_deepread.md",
-    "writing-read": "_writing-read.md"
+    deepread: "_deepread.md"
   };
   return String(pdfPath).replace(/\.pdf$/i, suffixes[mode] || "_" + mode + ".md");
 }

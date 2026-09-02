@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1400" height="360" viewBox="0 0 1400 360" role="img" aria-labelledby="title desc">
   <title id="title">Claude Zotero Reader workflow</title>
-  <desc id="desc">Zotero PDF flows through the Zotero Bridge XPI, Claude Code CLI, Claude Zotero Reader skill, MinerU API, Markdown note, and returns to Zotero as a linked attachment.</desc>
+  <desc id="desc">Zotero PDF flows through the Zotero Bridge XPI, a selectable Claude Code or Codex backend, Claude Zotero Reader skill, MinerU API, Markdown note, and returns to Zotero as a linked attachment.</desc>
   <defs>
     <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto" markerUnits="strokeWidth">
       <path d="M2,2 L10,6 L2,10 Z" fill="#3f5f76" />
@@ -21,7 +21,7 @@
 
   <rect class="bg" x="0" y="0" width="1400" height="360" rx="18"/>
   <text class="title" x="48" y="54">Claude Zotero Reader: end-to-end reading workflow</text>
-  <text class="subtitle" x="48" y="82">The Zotero add-on launches Claude Code CLI; Claude Code uses the skill and MinerU API, then the add-on links the Markdown note back to Zotero.</text>
+  <text class="subtitle" x="48" y="82">The Zotero add-on launches a Claude Code or Codex backend; the backend uses the skill and MinerU API, then the add-on links the Markdown note back to Zotero.</text>
 
   <rect class="box" x="48" y="132" width="150" height="86"/>
   <text class="label" x="76" y="166">Zotero PDF</text>
@@ -37,8 +37,9 @@
   <path class="arrow" d="M448 175 H498"/>
 
   <rect class="box" x="505" y="132" width="145" height="86"/>
-  <text class="label" x="536" y="166">Claude Code</text>
-  <text class="note" x="536" y="190">3rd-party model</text>
+  <text class="label" x="524" y="158">Claude Code/</text>
+  <text class="label" x="551" y="181">Codex</text>
+  <text class="note" x="548" y="204">backend</text>
 
   <path class="arrow" d="M658 175 H708"/>
 

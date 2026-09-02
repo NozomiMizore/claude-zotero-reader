@@ -1,6 +1,6 @@
 # Formula, Figure, and Table Style
 
-Read this file for deep reads, writing-level reads, and formula-heavy quick reads.
+Read this file for deep reads and formula-heavy quick reads.
 
 ## Formula Rendering
 

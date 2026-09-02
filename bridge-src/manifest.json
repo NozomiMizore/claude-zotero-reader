@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Claude Zotero Bridge",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local bridge for Claude Code to read Zotero PDFs and attach linked Markdown files to existing Zotero items.",
   "homepage_url": "https://github.com/NozomiMizore/claude-zotero-reader",
   "author": "zxc",
