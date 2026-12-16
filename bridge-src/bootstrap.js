@@ -722,9 +722,6 @@ var ClaudeZoteroBridge = {
 
   buildPrompt(mode, target, cacheRoot, preprocess, skillRoot) {
     const modeSpec = this.modes[mode];
-    const title = target.parentItem.getField ? (target.parentItem.getField("title") || "") : "";
-    const doi = target.parentItem.getField ? (target.parentItem.getField("DOI") || "") : "";
-    const year = target.parentItem.getField ? (target.parentItem.getField("date") || "") : "";
     const pdfPath = target.pdfPath;
     const pdfDir = parentDir(pdfPath);
     const sourceMd = sourceMarkdownPath(pdfPath);
@@ -732,6 +729,14 @@ var ClaudeZoteroBridge = {
     const mineruDir = String(pdfPath).replace(/\.pdf$/i, "_mineru");
     const quickreadDigest = mode === "quickread" ? buildQuickreadSourceDigest(sourceMd) : "";
     const fallbackDigest = preprocess && preprocess.fallbackDigest ? preprocess.fallbackDigest : "";
+    const zoteroMetadata = collectZoteroItemMetadata(target.parentItem);
+    const metadataLines = formatZoteroMetadataLines(zoteroMetadata);
+    const metadataRules = metadataLines.length ? [
+      "元数据使用规则：上方 Zotero 条目元数据由插件直接从用户文献库读取，视为权威元信息。",
+      "笔记中的论文基本信息（作者、发表年份、发表期刊或会议、DOI、论文链接、页码、出版商等）必须优先采用这些值；不要因为 PDF 正文没有就写\"论文未说明\"。",
+      "仅当 Zotero 元数据和论文 PDF 都没有某字段时，才写\"论文未说明\"。",
+      "元数据与 PDF 内容不一致时，按 Zotero 元数据填写，并在笔记元信息处简要标注差异。"
+    ] : [];
     const quickreadRules = mode === "quickread" ? [
       "快读边界：快读是结构化筛选笔记，不是简陋摘要，也不替代精读。",
       "快读应保留研究问题、主要方法、主要结论、相关性判断、是否值得精读、判断理由、后续精读回查建议。",
@@ -747,6 +752,7 @@ var ClaudeZoteroBridge = {
     const richReadingRules = mode === "deepread" ? [
       "精读角色：你是\"第一性原理思考者 + 顶级生信/机器学习论文审稿人 + 论文复现工程师\"。",
       "精读严格遵循 references/deepread.md 的 0–19 节结构（论文基本信息 / 一句话概括 / Task / Challenge / Motivation / Insight & Novelty / Method / Experiments / Figures & Tables / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性 / 复现路线 / 对自己研究的启发 / 审稿人评价 / 关键结论速览 / 术语表 / 参考链接）。不要改一级标题文字，不要合并节，不要漏节。",
+      "第 0 节论文基本信息：优先采用上方注入的 Zotero 条目元数据（会议/期刊、年份、DOI、URL、页码、出版商等）；PDF 未载但 Zotero 元数据有的字段，不得写\"论文未说明\"。",
       "图像策略：按论文证据需要选择关键图，不设置固定嵌图数量。",
       "必须检查源 Markdown 图片链接和 _mineru/images 资源；不能只根据图号概括图表。",
       "关键图表解读不能只列图号，必须说明图回答了什么问题、支撑什么结论、在论文论证链中处于什么位置。",
@@ -758,7 +764,7 @@ var ClaudeZoteroBridge = {
       "对 MinerU 识别出的公式做轻度清理，尤其是松散空格的核素、上下标和矩阵表达；同时解释公式在论证链中的作用。",
       "关键结论后尽量保留源证据锚点，例如 Figure、Table、公式、Methods 小节、Results 段落或 caption。",
       "记录 MinerU/OCR 解析风险：公式识别异常、图表切分错误、caption 不完整、表格丢列、图片路径缺失或中文/英文编码异常。",
-      "所有结论必须能在论文中找到依据；论文未说明的字段（DOI / 代码仓库 / 数据集等）一律写\"论文未说明\"，严禁编造。",
+      "所有结论必须能在论文中找到依据；论文未说明的字段（代码仓库 / 数据集等）一律写\"论文未说明\"，严禁编造；DOI、venue、URL 等元信息字段按上方 Zotero 元数据规则处理。",
       "区分\"作者原文结论\"和\"你自己作为审稿人/复现工程师的分析\"；后者要明确标注。",
       "精读笔记必须包含\"保存前自检\"小节（或等价的质量控制清单），并真的逐项过一遍。",
       "保存前自检：中文应为可读 UTF-8，嵌入图片路径应能相对笔记位置解析，独立公式应使用成对 $$，图表说明应包含证据作用，Markdown 表格内不得承载完整公式。笔记物理文件名由桥接器固定为 <pdfstem>_deepread.md；忽略用户原始 prompt 里\"论文第一作者_年份_关键词_阅读笔记.md\"的命名规则，frontmatter/正文 H1 也不要用该格式作为 document title。"
@@ -779,10 +785,12 @@ var ClaudeZoteroBridge = {
       "源 Markdown 目标路径: " + sourceMd,
       "MinerU 输出目录目标路径: " + mineruDir,
       "阅读笔记目标路径: " + noteMd,
-      "题名: " + title,
-      "日期: " + year,
-      "DOI: " + doi,
       "",
+      metadataLines.length ? "Zotero 条目元数据（插件直接从 Zotero 库读取，权威可靠）：" : "",
+      ...metadataLines,
+      metadataLines.length ? "" : "",
+      ...metadataRules,
+      metadataLines.length ? "" : "",
       quickreadRules.length ? "快读模式约束：" : "",
       ...quickreadRules,
       quickreadRules.length ? "" : "",
@@ -1499,6 +1507,127 @@ function noteMarkdownPath(pdfPath, mode) {
   return String(pdfPath).replace(/\.pdf$/i, suffixes[mode] || "_" + mode + ".md");
 }
 
+function collectZoteroItemMetadata(parentItem) {
+  if (!parentItem || !parentItem.getField) {
+    return null;
+  }
+  try {
+    const fieldSpecs = [
+      ["title", "标题"],
+      ["shortTitle", "简短标题"],
+      ["date", "日期"],
+      ["publicationTitle", "期刊"],
+      ["conferenceName", "会议名称"],
+      ["proceedingsTitle", "论文集"],
+      ["publisher", "出版商"],
+      ["volume", "卷"],
+      ["issue", "期"],
+      ["pages", "页码"],
+      ["DOI", "DOI"],
+      ["url", "URL"],
+      ["ISSN", "ISSN"],
+      ["ISBN", "ISBN"],
+      ["language", "语言"]
+    ];
+    const metadata = { fields: [], creators: [], tags: [], abstract: "", extra: "", itemType: "" };
+    try {
+      metadata.itemType = Zotero.ItemTypes.getName(parentItem.getTypeID()) || "";
+    }
+    catch (e) {
+      Zotero.logError(e);
+    }
+    for (const [field, label] of fieldSpecs) {
+      let value = "";
+      try {
+        value = String(parentItem.getField(field) || "").trim();
+      }
+      catch (e) {
+        value = "";
+      }
+      if (value) {
+        metadata.fields.push({ field, label, value });
+      }
+    }
+    try {
+      const creators = parentItem.getCreators ? parentItem.getCreators() : [];
+      for (const creator of creators || []) {
+        if (!creator) {
+          continue;
+        }
+        const name = creator.fieldMode === 1
+          ? String(creator.lastName || "").trim()
+          : (String(creator.firstName || "").trim() + " " + String(creator.lastName || "").trim()).trim();
+        if (name) {
+          metadata.creators.push(name);
+        }
+      }
+    }
+    catch (e) {
+      Zotero.logError(e);
+    }
+    try {
+      const tags = parentItem.getTags ? parentItem.getTags() : [];
+      for (const tag of tags || []) {
+        if (tag && tag.tag) {
+          metadata.tags.push(String(tag.tag));
+        }
+      }
+    }
+    catch (e) {
+      Zotero.logError(e);
+    }
+    try {
+      const abstract = String(parentItem.getField("abstractNote") || "").trim();
+      if (abstract) {
+        metadata.abstract = abstract.length > 1500 ? abstract.slice(0, 1500) + "…" : abstract;
+      }
+    }
+    catch (e) {
+      Zotero.logError(e);
+    }
+    try {
+      const extra = String(parentItem.getField("extra") || "").trim();
+      if (extra) {
+        metadata.extra = extra.length > 300 ? extra.slice(0, 300) + "…" : extra;
+      }
+    }
+    catch (e) {
+      Zotero.logError(e);
+    }
+    return metadata;
+  }
+  catch (e) {
+    Zotero.logError(e);
+    return null;
+  }
+}
+
+function formatZoteroMetadataLines(metadata) {
+  if (!metadata) {
+    return [];
+  }
+  const lines = [];
+  if (metadata.itemType) {
+    lines.push("  条目类型: " + metadata.itemType);
+  }
+  for (const entry of metadata.fields || []) {
+    lines.push("  " + entry.label + ": " + entry.value);
+  }
+  if (metadata.creators && metadata.creators.length) {
+    lines.push("  作者: " + metadata.creators.join("; "));
+  }
+  if (metadata.abstract) {
+    lines.push("  摘要: " + metadata.abstract);
+  }
+  if (metadata.tags && metadata.tags.length) {
+    lines.push("  标签: " + metadata.tags.join("; "));
+  }
+  if (metadata.extra) {
+    lines.push("  附加: " + metadata.extra);
+  }
+  return lines;
+}
+
 function buildReadingStatusPayload(stage, context, extra) {
   const target = context.target || {};
   const parentItem = target.parentItem || {};
@@ -1511,6 +1640,7 @@ function buildReadingStatusPayload(stage, context, extra) {
     parentItemKey: parentItem.key || "",
     pdfAttachmentKey: target.pdfAttachment ? (target.pdfAttachment.key || "") : "",
     title,
+    zoteroMetadata: collectZoteroItemMetadata(parentItem),
     backend: context.backend ? context.backend.id : "",
     engineLabel: context.backend ? context.backend.label : "",
     claudePath: context.claudePath || "",
