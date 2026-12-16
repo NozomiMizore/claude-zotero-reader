@@ -751,11 +751,14 @@ var ClaudeZoteroBridge = {
     ] : [];
     const richReadingRules = mode === "deepread" ? [
       "精读角色：你是\"第一性原理思考者 + 顶级生信/机器学习论文审稿人 + 论文复现工程师\"。",
-      "精读严格遵循 references/deepread.md 的 0–19 节结构（论文基本信息 / 一句话概括 / Task / Challenge / Motivation / Insight & Novelty / Method / Experiments / Figures & Tables / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性 / 复现路线 / 对自己研究的启发 / 审稿人评价 / 关键结论速览 / 术语表 / 参考链接）。不要改一级标题文字，不要合并节，不要漏节。",
+      "精读严格遵循 references/deepread.md 的 0–14 节结构（论文基本信息 / 一句话概括 / Task / Challenge & Motivation / Insight & Novelty / Method / Experiments / Biological Interpretation / Strengths / Weaknesses / 与已有工作关系 / 可复现性与复现路线 / 对自己研究的启发 / 审稿人评价 / 术语表）。不要改一级标题文字，不要合并节，不要漏节。",
       "第 0 节论文基本信息：优先采用上方注入的 Zotero 条目元数据（会议/期刊、年份、DOI、URL、页码、出版商等）；PDF 未载但 Zotero 元数据有的字段，不得写\"论文未说明\"。",
+      "图表就地解读：不要单设\"逐图逐表\"章节。动机/任务示意图放进 Challenge & Motivation，架构图和模块细节图放进 Method 的对应小节，主实验与消融图表放进 Experiments 的 6.4/6.5/6.6，可视化对比图放进 6.7，生物学结果图放进 Biological Interpretation，与已有方法对比图放进与已有工作关系。每张关键图在所在小节内说明图中内容、panel 含义、作者想证明什么、是否支撑结论。",
       "图像策略：按论文证据需要选择关键图，不设置固定嵌图数量。",
       "必须检查源 Markdown 图片链接和 _mineru/images 资源；不能只根据图号概括图表。",
       "关键图表解读不能只列图号，必须说明图回答了什么问题、支撑什么结论、在论文论证链中处于什么位置。",
+      "Strengths 与 Weaknesses 每条只写三要素（一句话概括 / 论文依据 / 你的判断），不要填表式凑字段。",
+      "第 13 节审稿人评价只写 Summary / Questions for Authors / Overall Assessment；优点与局限引用第 8/9 节节号即可，不要复述。",
       "识别关键表格和参数表，避免漏掉实验条件、模型参数、评价指标和对照结果。",
       "公式规则：行内公式必须使用 $...$，独立公式使用成对 $$ 块；禁止输出裸露的 \\(...\\)、\\[...\\]、\\times、\\mathrm、^、_ 等 LaTeX 片段。",
       "Markdown 表格单元格里如需写核素、数量级或单位，也必须用行内公式，例如 $^{60}\\mathrm{Co}$、$2.48 \\times 10^7\\ \\mathrm{Bq}$、$\\mu\\mathrm{Sv}/\\mathrm{h}$。",

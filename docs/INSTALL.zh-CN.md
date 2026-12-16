@@ -16,7 +16,7 @@
 |---|---|
 | [`references/global.md`](../references/global.md) | 源选择、MinerU 入口、输出布局、清理规则 —— 每次运行都加载 |
 | [`references/quickread.md`](../references/quickread.md) | 快读目的、字数边界、**模板小标题**（`快读结论` / `是否相关` / `一句话总结` / `研究问题` / `主要方法` / `主要结论` / `是否值得精读` / `判断理由` / `快读风险与回查建议` / `保存前自检`） |
-| [`references/deepread.md`](../references/deepread.md) | 精读目的、图表策略、**模板小标题**（`一句话总结` / `研究背景与问题` / `核心研究目标` / `方法路线` / `数据来源与研究对象` / `关键模型 / 公式` / `关键图表解读` / `主要结果` / `作者结论` / `创新点` / `局限性` / `可复用内容` / `MinerU/OCR 解析风险` / `保存前自检`） |
+| [`references/deepread.md`](../references/deepread.md) | 精读目的、**图表就地解读策略**（不设独立图表章节）、**模板小标题**（0–14 节） |
 | [`references/formula-style.md`](../references/formula-style.md) | Markdown 内 LaTeX 约定（行内 `$...$`，独立 `$$...$$`），表格单元公式规则 |
 | [`references/one-click.md`](../references/one-click.md) | Zotero 一键阅读桥接协议（标记块、Claude 该做/不该做的事） |
 | [`references/zotero-attach.md`](../references/zotero-attach.md) | 普通会话里手动挂回 Zotero 的规则 |

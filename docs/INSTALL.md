@@ -16,7 +16,7 @@ Edit them directly to change note behavior: add sections, change template headin
 |---|---|
 | [`references/global.md`](../references/global.md) | Source selection, MinerU entrypoints, output layout, cleanup rules — loaded every run |
 | [`references/quickread.md`](../references/quickread.md) | Quick-read purpose, length budget, **template headings** |
-| [`references/deepread.md`](../references/deepread.md) | Deep-read purpose, figure/table policy, **template headings** |
+| [`references/deepread.md`](../references/deepread.md) | Deep-read purpose, **inline figure/table policy** (no standalone figures section), **template headings** (sections 0–14) |
 | [`references/formula-style.md`](../references/formula-style.md) | LaTeX-in-Markdown conventions (`$...$` inline, `$$...$$` display), table-cell formula rules |
 | [`references/one-click.md`](../references/one-click.md) | Zotero one-click bridge protocol (marker block, what Claude must / must not do) |
 | [`references/zotero-attach.md`](../references/zotero-attach.md) | Manual-session Zotero attachment linking rules |

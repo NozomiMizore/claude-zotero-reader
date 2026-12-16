@@ -48,7 +48,7 @@ Edit them to fit your workflow. Add a section, change the template headings, tig
 |---|---|
 | [`references/global.md`](references/global.md) | Source selection, MinerU entrypoints, output layout, cleanup rules — applied to every run |
 | [`references/quickread.md`](references/quickread.md) | Quick-read purpose, length budget, **template headings** (`快读结论` / `是否相关` / `一句话总结` / `研究问题` / `主要方法` / `主要结论` / `是否值得精读` / `判断理由` / `快读风险与回查建议` / `保存前自检`) |
-| [`references/deepread.md`](references/deepread.md) | Deep-read purpose, figure/table policy, **template headings** (`一句话总结` / `研究背景与问题` / `核心研究目标` / `方法路线` / `数据来源与研究对象` / `关键模型 / 公式` / `关键图表解读` / `主要结果` / `作者结论` / `创新点` / `局限性` / `可复用内容` / `MinerU/OCR 解析风险` / `保存前自检`) |
+| [`references/deepread.md`](references/deepread.md) | Deep-read purpose, **inline figure/table policy** (no standalone figures section — motivation figures into Challenge & Motivation, architecture figures into Method, results figures into Experiments...), **template headings** (sections 0–14: `论文基本信息` / `一句话概括` / `Task` / `Challenge & Motivation` / `Insight & Novelty` / `Method` / `Experiments` / `Biological Interpretation` / `Strengths` / `Weaknesses & Limitations` / `与已有工作的关系` / `可复现性与复现路线` / `对自己研究的启发` / `审稿人视角评价` / `术语表`) |
 | [`references/formula-style.md`](references/formula-style.md) | LaTeX-in-Markdown conventions (`$...$` inline, `$$...$$` display), table-cell formula rules |
 | [`references/one-click.md`](references/one-click.md) | The Zotero one-click bridge protocol (marker block, what Claude must / must not do) |
 | [`references/zotero-attach.md`](references/zotero-attach.md) | Manual-session Zotero attachment linking rules |
@@ -195,7 +195,7 @@ Claude Zotero Reader 是一个 Claude Code skill，通过 Zotero + MinerU + Mark
 |---|---|
 | [`references/global.md`](references/global.md) | 源选择、MinerU 入口、输出布局、清理规则 —— 每次运行都加载 |
 | [`references/quickread.md`](references/quickread.md) | 快读目的、字数边界、**模板小标题**（`快读结论` / `是否相关` / `一句话总结` / `研究问题` / `主要方法` / `主要结论` / `是否值得精读` / `判断理由` / `快读风险与回查建议` / `保存前自检`） |
-| [`references/deepread.md`](references/deepread.md) | 精读目的、图表策略、**模板小标题**（`一句话总结` / `研究背景与问题` / `核心研究目标` / `方法路线` / `数据来源与研究对象` / `关键模型 / 公式` / `关键图表解读` / `主要结果` / `作者结论` / `创新点` / `局限性` / `可复用内容` / `MinerU/OCR 解析风险` / `保存前自检`） |
+| [`references/deepread.md`](references/deepread.md) | 精读目的、**图表就地解读策略**（不设独立图表章节——动机图放进 Challenge & Motivation、架构图放进 Method、实验结果图表放进 Experiments……）、**模板小标题**（0–14 节：`论文基本信息` / `一句话概括` / `Task` / `Challenge & Motivation` / `Insight & Novelty` / `Method` / `Experiments` / `Biological Interpretation` / `Strengths` / `Weaknesses & Limitations` / `与已有工作的关系` / `可复现性与复现路线` / `对自己研究的启发` / `审稿人视角评价` / `术语表`） |
 | [`references/formula-style.md`](references/formula-style.md) | Markdown 内 LaTeX 约定（行内 `$...$`，独立 `$$...$$`），表格单元公式规则 |
 | [`references/one-click.md`](references/one-click.md) | Zotero 一键阅读桥接协议（标记块、Claude 该做/不该做的事） |
 | [`references/zotero-attach.md`](references/zotero-attach.md) | 普通会话里手动挂回 Zotero 的规则 |
